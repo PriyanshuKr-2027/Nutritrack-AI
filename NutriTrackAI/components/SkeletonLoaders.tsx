@@ -7,22 +7,36 @@ import { View, StyleSheet } from "react-native";
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
+  useReducedMotion,
   withRepeat,
   withTiming,
+  cancelAnimation,
+  ReduceMotion,
   Easing,
 } from "react-native-reanimated";
 
 // ─── Shimmer wrapper ──────────────────────────────────────────────────────────
 
 function Shimmer({ children, style }: { children?: React.ReactNode; style?: object }) {
+  const reducedMotion = useReducedMotion();
   const translateX = useSharedValue(-1);
 
   useEffect(() => {
+    if (reducedMotion) {
+      cancelAnimation(translateX);
+      translateX.value = -1;
+      return;
+    }
     translateX.value = withRepeat(
-      withTiming(1, { duration: 1400, easing: Easing.inOut(Easing.ease) }),
+      withTiming(1, {
+        duration: 1400,
+        easing: Easing.inOut(Easing.ease),
+        reduceMotion: ReduceMotion.System,
+      }),
       -1,
     );
-  }, [translateX]);
+    return () => cancelAnimation(translateX);
+  }, [reducedMotion, translateX]);
 
   const shimmerStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: translateX.value * 300 }],
@@ -31,16 +45,18 @@ function Shimmer({ children, style }: { children?: React.ReactNode; style?: obje
   return (
     <View style={[{ overflow: "hidden", backgroundColor: "#27272a" }, style]}>
       {children}
-      <Animated.View
-        style={[
-          StyleSheet.absoluteFillObject,
-          shimmerStyle,
-          {
-            backgroundColor: "rgba(255,255,255,0.05)",
-            width: "60%",
-          },
-        ]}
-      />
+      {!reducedMotion && (
+        <Animated.View
+          style={[
+            StyleSheet.absoluteFillObject,
+            shimmerStyle,
+            {
+              backgroundColor: "rgba(255,255,255,0.05)",
+              width: "60%",
+            },
+          ]}
+        />
+      )}
     </View>
   );
 }

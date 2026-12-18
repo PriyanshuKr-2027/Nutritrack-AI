@@ -44,6 +44,7 @@ import { DayDetailView } from './components/DayDetailView';
 import { ProfileView } from './components/ProfileView';
 import { ErrorToast } from './components/ErrorToast';
 import type { ErrorToastRef } from './components/ErrorToast';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { MedicalDisclaimerModal } from './components/MedicalDisclaimerModal';
 import { syncMealPatterns, checkMealCache, clearMealCache } from './lib/mealCache';
 import type { NutritionPlan } from './lib/nutritionCalc';
@@ -345,7 +346,7 @@ function AppShell() {
         image: nav.capturedImageUri || confirmedItems[0]?.image || '',
         calories: totalCalories,
         macros: {
-          protein: { label: 'Protein', value: totalProtein, unit: 'g', color: 'bg-green-500' },
+          protein: { label: 'Protein', value: totalProtein, unit: 'g', color: 'bg-cyan-400' },
           carbs: { label: 'Carbs', value: totalCarbs, unit: 'g', color: 'bg-yellow-500' },
           fat: { label: 'Fat', value: totalFat, unit: 'g', color: 'bg-blue-500' },
         },
@@ -432,7 +433,7 @@ function AppShell() {
         image: nav.capturedImageUri || '',
         calories: totalCal,
         macros: {
-          protein: { label: 'Protein', value: Math.round(totalP), unit: 'g', color: 'bg-green-500' },
+          protein: { label: 'Protein', value: Math.round(totalP), unit: 'g', color: 'bg-cyan-400' },
           carbs: { label: 'Carbs', value: Math.round(totalC), unit: 'g', color: 'bg-yellow-500' },
           fat: { label: 'Fat', value: Math.round(totalF), unit: 'g', color: 'bg-blue-500' },
         },
@@ -582,14 +583,8 @@ function AppShell() {
               nav.setCurrentView('profile');
               nav.setActiveTab('profile');
             }}
-            onOpenDayDetail={(date) => {
-              nav.setSelectedDate(date);
-              nav.setCurrentView('dayDetail');
-            }}
-            onOpenMealDetail={(id) => {
-              nav.setSelectedMealId(id);
-              nav.setCurrentView('mealDetail');
-            }}
+            onOpenDayDetail={(date) => nav.openDayDetail(date, 'dashboard')}
+            onOpenMealDetail={(id) => nav.openMealDetail(id, 'dashboard')}
           />
         )}
 
@@ -692,6 +687,10 @@ function AppShell() {
               nav.setCurrentFlow('camera');
               nav.setCurrentView('scanning');
             }}
+            onSwitchToLabel={() => {
+              nav.setCurrentFlow('label');
+              nav.setCurrentView('scanLabel');
+            }}
           />
         )}
 
@@ -767,6 +766,10 @@ function AppShell() {
         {nav.currentView === 'voice' && (
           <VoiceRecordView
             onClose={() => nav.setCurrentView('dashboard')}
+            onManualFallback={() => {
+              nav.setCurrentFlow('manual');
+              nav.setCurrentView('search');
+            }}
             onComplete={async (foods, mealType) => {
               nav.setDetectedFoods(foods);
               nav.setDetectedMealType((mealType?.toLowerCase() as MealType) || 'snack');
@@ -781,6 +784,10 @@ function AppShell() {
         {nav.currentView === 'scanLabel' && (
           <ScanLabelView
             onClose={() => nav.setCurrentView('dashboard')}
+            onSearchFallback={() => {
+              nav.setCurrentFlow('manual');
+              nav.setCurrentView('search');
+            }}
             onComplete={(data, source, uri) => {
               nav.setScannedLabelData(data);
               nav.setLabelScanSource(source);
@@ -823,38 +830,23 @@ function AppShell() {
               nav.setCurrentFlow('manual');
               nav.setCurrentView('search');
             }}
-            onOpenMealDetail={(id: string) => {
-              nav.setSelectedMealId(id);
-              nav.setCurrentView('mealDetail');
-            }}
-            onOpenDayDetail={(date: string) => {
-              nav.setSelectedDate(date);
-              nav.setCurrentView('dayDetail');
-            }}
+            onOpenMealDetail={(id: string) => nav.openMealDetail(id, 'history')}
+            onOpenDayDetail={(date: string) => nav.openDayDetail(date, 'history')}
           />
         )}
 
         {nav.currentView === 'mealDetail' && nav.selectedMealId && (
           <MealDetailView
             mealId={nav.selectedMealId}
-            onBack={() => {
-              nav.setCurrentView('history');
-              nav.setActiveTab('history');
-            }}
+            onBack={nav.navigateBack}
           />
         )}
 
         {nav.currentView === 'dayDetail' && nav.selectedDate && (
           <DayDetailView
             initialDate={nav.selectedDate}
-            onBack={() => {
-              nav.setCurrentView('history');
-              nav.setActiveTab('history');
-            }}
-            onOpenMealDetail={(id: string) => {
-              nav.setSelectedMealId(id);
-              nav.setCurrentView('mealDetail');
-            }}
+            onBack={nav.navigateBack}
+            onOpenMealDetail={(id: string) => nav.openMealDetail(id, 'dayDetail')}
           />
         )}
 
@@ -895,7 +887,9 @@ export default function App() {
       <SessionProvider>
         <SafeAreaProvider>
           <GestureHandlerRootView style={{ flex: 1 }}>
-            <AppShell />
+            <ErrorBoundary>
+              <AppShell />
+            </ErrorBoundary>
           </GestureHandlerRootView>
         </SafeAreaProvider>
       </SessionProvider>

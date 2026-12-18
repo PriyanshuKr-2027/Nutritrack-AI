@@ -168,6 +168,8 @@ export function CreateCustomFoodView({
       >
         <Pressable
           onPress={onBack}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
           style={({ pressed }) => [
             { transform: [{ scale: pressed ? 0.9 : 1 }] },
           ]}
@@ -329,7 +331,7 @@ export function CreateCustomFoodView({
           
           <View className="flex-row gap-4 mb-4">
             <View className="flex-1">
-              <Text className="text-sm font-medium text-zinc-400 mb-2">Calories (kcal) *</Text>
+              <Text className="text-sm font-medium text-zinc-400 mb-2">Calories (cal) *</Text>
               <TextInput
                 value={calories}
                 onChangeText={setCalories}
@@ -400,6 +402,8 @@ export function CreateCustomFoodView({
                 />
                 <Pressable
                   onPress={() => removeIngredient(idx)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ingredient ${ing || idx + 1}`}
                   className="w-10 h-10 items-center justify-center"
                 >
                   <Feather name="trash-2" size={18} color="#71717a" />

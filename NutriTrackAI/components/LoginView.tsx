@@ -26,10 +26,8 @@ export function LoginView({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
-  const [googleInfo, setGoogleInfo] = useState(false);
 
   const handleSubmit = async () => {
     setError("");
@@ -54,11 +52,6 @@ export function LoginView({
       );
     }
     // On success: useSession() in App.tsx picks up the new session automatically
-  };
-
-  const handleGoogleSignIn = () => {
-    setGoogleInfo(true);
-    setTimeout(() => setGoogleInfo(false), 3000);
   };
 
   return (
@@ -104,35 +97,6 @@ export function LoginView({
             {/* Header */}
             <View className="flex-row items-center gap-3 mb-6">
               <Text className="text-2xl font-bold text-white">Log in</Text>
-            </View>
-
-            {/* Social Buttons */}
-            <View className="mb-6">
-              <Text className="text-sm text-zinc-400 mb-3 text-center">
-                Or continue with
-              </Text>
-              <Pressable
-                onPress={handleGoogleSignIn}
-                style={({ pressed }) => [
-                  { opacity: pressed ? 0.7 : 0.5 },
-                  { transform: [{ scale: pressed ? 0.98 : 1 }] },
-                ]}
-                className="w-full flex-row items-center justify-center gap-2 py-3 px-4 bg-zinc-800 border border-zinc-700 rounded-xl"
-              >
-                <View className="w-5 h-5 rounded-full bg-white items-center justify-center">
-                  <Text className="text-black font-bold text-xs">G</Text>
-                </View>
-                <Text className="text-sm font-medium text-zinc-400">Google</Text>
-              </Pressable>
-              {googleInfo && (
-                <Animated.Text
-                  entering={FadeInDown.duration(200)}
-                  exiting={FadeOutUp.duration(200)}
-                  className="text-zinc-500 text-xs text-center mt-2"
-                >
-                  Google Sign-In coming soon
-                </Animated.Text>
-              )}
             </View>
 
             {/* Error */}
@@ -189,6 +153,8 @@ export function LoginView({
                   <Pressable
                     onPress={() => setShowPassword(!showPassword)}
                     hitSlop={10}
+                    accessibilityRole="button"
+                    accessibilityLabel={showPassword ? "Hide password" : "Show password"}
                     className="absolute right-3 p-1"
                   >
                     <Feather
@@ -200,26 +166,8 @@ export function LoginView({
                 </View>
               </View>
 
-              {/* Remember & Forgot */}
-              <View className="flex-row items-center justify-between mt-2">
-                <Pressable
-                  onPress={() => setRememberMe(!rememberMe)}
-                  className="flex-row items-center gap-2"
-                >
-                  <View
-                    className={`w-4 h-4 rounded border items-center justify-center ${
-                      rememberMe
-                        ? "bg-green-500 border-green-500"
-                        : "bg-zinc-800 border-zinc-700"
-                    }`}
-                  >
-                    {rememberMe && (
-                      <Feather name="check" size={12} color="black" />
-                    )}
-                  </View>
-                  <Text className="text-sm text-zinc-400">Remember info</Text>
-                </Pressable>
-
+              {/* Forgot Password */}
+              <View className="flex-row items-center justify-end mt-2">
                 <Pressable onPress={onForgotPassword}>
                   <Text className="text-sm text-green-500 font-medium">
                     Forgot Password?

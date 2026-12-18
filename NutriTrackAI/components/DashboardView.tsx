@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { View, Text, Pressable, StyleSheet, ScrollView } from "react-native";
 import { Feather } from "@expo/vector-icons";
+import { Flame } from "lucide-react-native";
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -30,6 +31,7 @@ import { MealItem } from "./MealItem";
 import { StreakScreen } from "./StreakScreen";
 import { DashboardStatSkeleton, MealCardSkeleton } from "./SkeletonLoaders";
 import { useNetInfo } from "../lib/useNetInfo";
+import { StateView } from "./StateView";
 
 interface DashboardViewProps {
   onOpenCam?: () => void;
@@ -69,7 +71,7 @@ export function DashboardView({
   const todayLocal = getLocalDateString();
 
   // ─── Data Fetching with React Query ──────────────────────────────────────────
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: queryKeys.dashboard(user?.id),
     enabled: !!user?.id,
     queryFn: async () => {
@@ -223,7 +225,7 @@ export function DashboardView({
               ]}
               className="flex-row items-center gap-1.5 bg-[#2a1705] border border-orange-900/30 px-3 min-h-[36px] rounded-full"
             >
-              <Feather name="activity" size={16} color="#f97316" />
+              <Flame size={16} color="#f97316" />
               <Text style={TABULAR_NUMS} className="text-orange-400 text-sm font-bold">{streak.currentStreak}d</Text>
             </Pressable>
             <Pressable
@@ -269,6 +271,18 @@ export function DashboardView({
               <MealCardSkeleton />
               <MealCardSkeleton />
             </>
+          ) : isError && !data ? (
+            <View className="mt-10">
+              <StateView
+                card
+                icon="wifi-off"
+                tone="error"
+                title="Couldn't load today's meals"
+                description="Your saved meals are safe. Check your connection and retry."
+                primaryLabel="Retry"
+                onPrimary={() => refetch()}
+              />
+            </View>
           ) : (
           <>
           {/* Calorie Card */}
@@ -282,8 +296,8 @@ export function DashboardView({
             />
 
             <CircularProgress value={consumed.cal} max={goals.cal} />
-            <Text className="mt-4 text-zinc-500 font-medium text-sm">
-              of {goals.cal.toLocaleString()} kcal goal
+            <Text className="mt-4 text-zinc-400 font-medium text-sm">
+              of {goals.cal.toLocaleString()} cal goal
             </Text>
           </View>
 
@@ -391,7 +405,7 @@ export function DashboardView({
                         {ym.mealType}
                       </Text>
                       <Text style={TABULAR_NUMS} className="text-xs text-zinc-400">
-                        {ym.totalCalories} kcal
+                        {ym.totalCalories} cal
                       </Text>
                     </Pressable>
                   ))}
@@ -404,15 +418,20 @@ export function DashboardView({
           <View>
             <View className="flex-row justify-between items-center mb-4">
               <Text className="text-lg font-bold text-white">Today's Meals</Text>
-              <Pressable onPress={onOpenHistory} className="w-8 h-8 rounded-full bg-zinc-900 items-center justify-center">
+              <Pressable
+                onPress={onOpenHistory}
+                accessibilityRole="button"
+                accessibilityLabel="View meal history"
+                className="w-8 h-8 rounded-full bg-zinc-900 items-center justify-center"
+              >
                 <Feather name="more-horizontal" size={18} color="#a1a1aa" />
               </Pressable>
             </View>
 
             {recentMeals.length === 0 ? (
               <View className="py-6 items-center">
-                <Text className="text-zinc-500">No meals logged today yet.</Text>
-                <Text className="text-zinc-600 text-sm mt-1">Tap + to add your first meal</Text>
+                <Text className="text-zinc-400">No meals logged today yet.</Text>
+                <Text className="text-zinc-400 text-sm mt-1">Tap + to add your first meal</Text>
               </View>
             ) : (
               recentMeals.map((meal, index) => (

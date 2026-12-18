@@ -193,6 +193,8 @@ export function EditEntryView({
       >
         <Pressable
           onPress={onBack}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
           style={({ pressed }) => [
             { transform: [{ scale: pressed ? 0.9 : 1 }] },
           ]}
@@ -233,7 +235,7 @@ export function EditEntryView({
             <Text style={[TABULAR_NUMS, { letterSpacing: -0.8 }]} className="text-3xl font-bold text-white">
               {displayCalories}
             </Text>
-            <Text className="text-sm text-zinc-500">kcal</Text>
+            <Text className="text-sm text-zinc-400">cal</Text>
           </View>
 
           {/* Meal Type Selection */}
@@ -327,6 +329,8 @@ export function EditEntryView({
           <View className="flex-row items-center justify-between gap-4 h-16 bg-zinc-950/50 rounded-2xl px-2 border border-zinc-800/50">
             <Pressable
               onPress={handleDecrement}
+              accessibilityRole="button"
+              accessibilityLabel="Decrease portion"
               style={({ pressed }) => [
                 { transform: [{ scale: pressed ? 0.95 : 1 }] },
               ]}
@@ -341,6 +345,8 @@ export function EditEntryView({
 
             <Pressable
               onPress={handleIncrement}
+              accessibilityRole="button"
+              accessibilityLabel="Increase portion"
               style={({ pressed }) => [
                 { transform: [{ scale: pressed ? 0.95 : 1 }] },
                 {
@@ -427,6 +433,8 @@ export function EditEntryView({
                       </Text>
                       <Pressable
                         onPress={() => handleDeleteIngredient(ing.id)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove ${ing.name}`}
                         style={({ pressed }) => [
                           { opacity: pressed ? 0.5 : 1 },
                         ]}

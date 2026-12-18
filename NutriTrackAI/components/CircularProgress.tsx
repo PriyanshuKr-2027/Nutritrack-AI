@@ -76,8 +76,8 @@ export function CircularProgress({
         >
           {Math.round(safeValue)}
         </Text>
-        <Text style={{ letterSpacing: 0.5 }} className="text-zinc-500 text-sm font-medium">
-          kcal
+        <Text style={{ letterSpacing: 0.5 }} className="text-zinc-400 text-sm font-medium">
+          cal
         </Text>
       </View>
     </View>

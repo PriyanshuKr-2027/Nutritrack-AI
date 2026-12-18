@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Pressable, StyleSheet, Text, Alert } from 'react-native';
+import { View, Pressable, StyleSheet, Text, Alert, ActivityIndicator } from 'react-native';
 import { CameraView as ExpoCameraView, CameraType, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { Feather } from '@expo/vector-icons';
@@ -15,9 +15,11 @@ interface CameraViewProps {
   onClose: () => void;
   /** onCapture receives the local URI of the captured/picked image. */
   onCapture: (imageUri: string) => void;
+  /** Optional switcher to open the packaged label / barcode scanner. */
+  onSwitchToLabel?: () => void;
 }
 
-export function CameraView({ onClose, onCapture }: CameraViewProps) {
+export function CameraView({ onClose, onCapture, onSwitchToLabel }: CameraViewProps) {
   const [permission, requestPermission] = useCameraPermissions();
   const [facing, setFacing] = useState<CameraType>('back');
   const [flashOn, setFlashOn] = useState(false);
@@ -47,7 +49,34 @@ export function CameraView({ onClose, onCapture }: CameraViewProps) {
 
   // ── Permission handling ─────────────────────────────────────────────────────
   if (!permission || !noticeAccepted) {
-    return <View style={{ flex: 1, backgroundColor: '#000' }} />;
+    return (
+      <View style={{ flex: 1, backgroundColor: '#000' }}>
+        <View
+          style={{
+            paddingTop: Math.max(insets.top, 16),
+            paddingHorizontal: 16,
+          }}
+        >
+          <Pressable
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel="Close camera"
+            style={({ pressed }) => [styles.iconBtn, { opacity: pressed ? 0.7 : 1 }]}
+          >
+            <Feather name="x" size={22} color="white" />
+          </Pressable>
+        </View>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 }}>
+          <ActivityIndicator size="large" color="#22c55e" />
+          <Text style={{ color: '#fff', fontSize: 16, fontWeight: '600', marginTop: 18 }}>
+            Getting camera ready…
+          </Text>
+          <Text style={{ color: '#a1a1aa', fontSize: 13, marginTop: 6, textAlign: 'center' }}>
+            Tap × anytime to cancel.
+          </Text>
+        </View>
+      </View>
+    );
   }
 
   if (!permission.granted) {
@@ -127,7 +156,7 @@ export function CameraView({ onClose, onCapture }: CameraViewProps) {
 
       {/* Instruction */}
       <View style={[styles.instructionContainer, { top: Math.max(insets.top, 16) + 52 }]}>
-        <Text style={styles.instructionText}>Point at your food</Text>
+        <Text style={styles.instructionText}>Show your full plate in bright light</Text>
       </View>
 
       {/* Top Controls */}
@@ -136,6 +165,8 @@ export function CameraView({ onClose, onCapture }: CameraViewProps) {
       >
         <Pressable
           onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Close camera"
           style={({ pressed }) => [styles.iconBtn, { opacity: pressed ? 0.7 : 1 }]}
         >
           <Feather name="x" size={24} color="white" />
@@ -144,11 +175,40 @@ export function CameraView({ onClose, onCapture }: CameraViewProps) {
         {/* Flip camera */}
         <Pressable
           onPress={() => setFacing(f => f === 'back' ? 'front' : 'back')}
+          accessibilityRole="button"
+          accessibilityLabel="Flip camera"
           style={({ pressed }) => [styles.iconBtn, { opacity: pressed ? 0.7 : 1 }]}
         >
           <Feather name="refresh-cw" size={20} color="white" />
         </Pressable>
       </View>
+
+      {/* Mode Switcher above Shutter */}
+      {onSwitchToLabel && (
+        <View
+          style={[
+            styles.modeSwitchContainer,
+            { bottom: Math.max(insets.bottom, 24) + 104 },
+          ]}
+        >
+          <View style={styles.modeSwitchPill}>
+            <View style={[styles.modeSwitchItem, styles.modeSwitchActive]}>
+              <Text style={styles.modeSwitchTextActive}>Meal Photo</Text>
+            </View>
+            <Pressable
+              onPress={onSwitchToLabel}
+              accessibilityRole="button"
+              accessibilityLabel="Switch to Packaged Label scanner"
+              style={({ pressed }) => [
+                styles.modeSwitchItem,
+                { opacity: pressed ? 0.75 : 1 },
+              ]}
+            >
+              <Text style={styles.modeSwitchTextInactive}>Packaged Label</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
 
       {/* Bottom Controls */}
       <View
@@ -157,6 +217,8 @@ export function CameraView({ onClose, onCapture }: CameraViewProps) {
         {/* Gallery */}
         <Pressable
           onPress={handleGallery}
+          accessibilityRole="button"
+          accessibilityLabel="Choose photo from gallery"
           style={({ pressed }) => [styles.iconBtn, { opacity: pressed ? 0.7 : 1 }]}
         >
           <Feather name="image" size={24} color="white" />
@@ -166,6 +228,9 @@ export function CameraView({ onClose, onCapture }: CameraViewProps) {
         <Pressable
           onPress={handleCapture}
           disabled={capturing}
+          accessibilityRole="button"
+          accessibilityLabel="Take meal photo"
+          accessibilityState={{ disabled: capturing }}
           style={({ pressed }) => [
             styles.captureBtn,
             { opacity: pressed || capturing ? 0.8 : 1, transform: [{ scale: pressed ? 0.95 : 1 }] },
@@ -177,6 +242,9 @@ export function CameraView({ onClose, onCapture }: CameraViewProps) {
         {/* Flash Toggle */}
         <Pressable
           onPress={() => setFlashOn(f => !f)}
+          accessibilityRole="button"
+          accessibilityLabel={flashOn ? "Turn flash off" : "Turn flash on"}
+          accessibilityState={{ selected: flashOn }}
           style={({ pressed }) => [
             styles.iconBtn,
             { opacity: pressed ? 0.7 : 1, backgroundColor: flashOn ? 'rgba(250,204,21,0.3)' : 'rgba(0,0,0,0.4)' },
@@ -222,10 +290,41 @@ const styles = StyleSheet.create({
     alignItems: 'center', zIndex: 10,
   },
   instructionText: {
-    color: 'rgba(255,255,255,0.7)',
-    fontSize: 14, fontWeight: '500',
-    backgroundColor: 'rgba(0,0,0,0.4)',
+    color: 'rgba(255,255,255,0.85)',
+    fontSize: 13.5, fontWeight: '500',
+    backgroundColor: 'rgba(0,0,0,0.45)',
     paddingHorizontal: 16, paddingVertical: 6, borderRadius: 20,
+  },
+  modeSwitchContainer: {
+    position: 'absolute', left: 0, right: 0,
+    alignItems: 'center', zIndex: 10,
+  },
+  modeSwitchPill: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(0,0,0,0.68)',
+    borderWidth: 1,
+    borderColor: '#27272a',
+    borderRadius: 999,
+    padding: 4,
+    gap: 2,
+  },
+  modeSwitchItem: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  modeSwitchActive: {
+    backgroundColor: '#22c55e',
+  },
+  modeSwitchTextActive: {
+    color: '#000',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  modeSwitchTextInactive: {
+    color: '#d4d4d8',
+    fontSize: 12,
+    fontWeight: '500',
   },
   viewfinderContainer: {
     alignItems: 'center', justifyContent: 'center',

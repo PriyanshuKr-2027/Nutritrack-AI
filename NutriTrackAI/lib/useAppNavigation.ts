@@ -39,6 +39,8 @@ export function useAppNavigation(hasSession: boolean) {
 
   const [selectedMealId, setSelectedMealId] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [dayDetailOrigin, setDayDetailOrigin] = useState<'dashboard' | 'history'>('history');
+  const [mealDetailOrigin, setMealDetailOrigin] = useState<'dashboard' | 'history' | 'dayDetail'>('history');
 
   const [currentView, setCurrentView] = useState<AppView>('dashboard');
   const [activeTab, setActiveTab] = useState<string>('home');
@@ -105,16 +107,39 @@ export function useAppNavigation(hasSession: boolean) {
         }
         return true;
       case 'mealDetail':
+        if (mealDetailOrigin === 'dayDetail' && selectedDate) {
+          setCurrentView('dayDetail');
+        } else if (mealDetailOrigin === 'dashboard') {
+          setCurrentView('dashboard');
+          setActiveTab('home');
+        } else {
+          setCurrentView('history');
+          setActiveTab('history');
+        }
+        return true;
       case 'dayDetail':
-        setCurrentView('history');
-        setActiveTab('history');
+        if (dayDetailOrigin === 'dashboard') {
+          setCurrentView('dashboard');
+          setActiveTab('home');
+        } else {
+          setCurrentView('history');
+          setActiveTab('history');
+        }
         return true;
       default:
         setCurrentView('dashboard');
         setActiveTab('home');
         return true;
     }
-  }, [currentView, currentFlow, isAddingToMultiConfirm, replaceTargetId]);
+  }, [
+    currentView,
+    currentFlow,
+    isAddingToMultiConfirm,
+    replaceTargetId,
+    dayDetailOrigin,
+    mealDetailOrigin,
+    selectedDate,
+  ]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -130,6 +155,18 @@ export function useAppNavigation(hasSession: boolean) {
     return () => sub.remove();
   }, [hasSession, authScreen, navigateBack]);
 
+  const openDayDetail = useCallback((date: string, origin: 'dashboard' | 'history') => {
+    setSelectedDate(date);
+    setDayDetailOrigin(origin);
+    setCurrentView('dayDetail');
+  }, []);
+
+  const openMealDetail = useCallback((id: string, origin: 'dashboard' | 'history' | 'dayDetail') => {
+    setSelectedMealId(id);
+    setMealDetailOrigin(origin);
+    setCurrentView('mealDetail');
+  }, []);
+
   const resetToDashboard = useCallback(() => {
     setCapturedImageUri(null);
     setDetectedFoods([]);
@@ -137,6 +174,8 @@ export function useAppNavigation(hasSession: boolean) {
     setCurrentCacheMatch(null);
     setIsAddingToMultiConfirm(false);
     setReplaceTargetId(null);
+    setDayDetailOrigin('history');
+    setMealDetailOrigin('history');
     setCurrentFlow(null);
     setCurrentView('dashboard');
     setActiveTab('home');
@@ -175,6 +214,8 @@ export function useAppNavigation(hasSession: boolean) {
     setScannedLabelData,
     labelScanSource,
     setLabelScanSource,
+    openDayDetail,
+    openMealDetail,
     navigateBack,
     resetToDashboard,
   };

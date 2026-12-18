@@ -30,7 +30,6 @@ export function SignUpView({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const [infoMessage, setInfoMessage] = useState("");
-  const [googleInfo, setGoogleInfo] = useState(false);
 
   const handleSubmit = async () => {
     setError("");
@@ -69,11 +68,6 @@ export function SignUpView({
         "Account created! Check your email to confirm your address before logging in."
       );
     }
-  };
-
-  const handleGoogleSignIn = () => {
-    setGoogleInfo(true);
-    setTimeout(() => setGoogleInfo(false), 3000);
   };
 
   return (
@@ -120,6 +114,8 @@ export function SignUpView({
             <View className="flex-row items-center gap-3 mb-6">
               <Pressable
                 onPress={onBack}
+                accessibilityRole="button"
+                accessibilityLabel="Go back"
                 style={({ pressed }) => [
                   { opacity: pressed ? 0.7 : 1 },
                 ]}
@@ -128,35 +124,6 @@ export function SignUpView({
                 <Feather name="arrow-left" size={20} color="#a1a1aa" />
               </Pressable>
               <Text className="text-2xl font-bold text-white">Sign up</Text>
-            </View>
-
-            {/* Social Buttons */}
-            <View className="mb-6">
-              <Text className="text-sm text-zinc-400 mb-3 text-center">
-                Or continue with
-              </Text>
-              <Pressable
-                onPress={handleGoogleSignIn}
-                style={({ pressed }) => [
-                  { opacity: pressed ? 0.7 : 0.5 },
-                  { transform: [{ scale: pressed ? 0.98 : 1 }] },
-                ]}
-                className="w-full flex-row items-center justify-center gap-2 py-3 px-4 bg-zinc-800 border border-zinc-700 rounded-xl"
-              >
-                <View className="w-5 h-5 rounded-full bg-white items-center justify-center">
-                  <Text className="text-black font-bold text-xs">G</Text>
-                </View>
-                <Text className="text-sm font-medium text-zinc-400">Google</Text>
-              </Pressable>
-              {googleInfo && (
-                <Animated.Text
-                  entering={FadeInDown.duration(200)}
-                  exiting={FadeOutUp.duration(200)}
-                  className="text-zinc-500 text-xs text-center mt-2"
-                >
-                  Google Sign-In coming soon
-                </Animated.Text>
-              )}
             </View>
 
             {/* Error / Email Confirmation Notice */}
@@ -237,6 +204,8 @@ export function SignUpView({
                   <Pressable
                     onPress={() => setShowPassword(!showPassword)}
                     hitSlop={10}
+                    accessibilityRole="button"
+                    accessibilityLabel={showPassword ? "Hide password" : "Show password"}
                     className="absolute right-3 p-1"
                   >
                     <Feather

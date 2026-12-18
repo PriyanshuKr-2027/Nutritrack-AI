@@ -24,6 +24,7 @@ import {
   type YesterdayMealGroup,
 } from "../lib/favorites";
 import { SearchResultsSkeleton } from "./SkeletonLoaders";
+import { StateView } from "./StateView";
 
 export interface FoodItemData {
   id?: string;
@@ -44,6 +45,20 @@ export interface FoodItemData {
 function formatFoodName(name: string) {
   const clean = name.split(",")[0].trim();
   return clean.replace(/\(.*?\)/g, "").trim();
+}
+
+function formatConsumerServingLine(
+  caloriesPer100: string,
+  servingSize: string,
+  unit?: string,
+) {
+  const cal100 = parseFloat(caloriesPer100) || 0;
+  const weightG = parseFloat(servingSize) || 100;
+  if (unit && unit !== "g" && weightG > 0) {
+    const calPerServing = Math.round((weightG / 100) * cal100);
+    return `1 ${unit} (${Math.round(weightG)}g) • ${calPerServing} cal`;
+  }
+  return `100g • ${Math.round(cal100)} cal`;
 }
 
 interface SearchFoodViewProps {
@@ -70,7 +85,9 @@ export function SearchFoodView({
   const [isLoading, setIsLoading] = useState(false);
   const [selectedItems, setSelectedItems] = useState<FoodItemData[]>([]);
   const [isMultiSelectMode, setIsMultiSelectMode] = useState(false);
+  const [activeTab, setActiveTab] = useState<"all" | "favorites" | "yesterday">("all");
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
   const { isConnected } = useNetInfo();
   const insets = useSafeAreaInsets();
 
@@ -212,7 +229,7 @@ export function SearchFoodView({
       active = false;
       clearTimeout(timer);
     };
-  }, [query, isConnected]);
+  }, [query, isConnected, retryKey]);
 
   const displayList = results;
   const isIdleQuery = query.trim().length < 2;
@@ -286,23 +303,32 @@ export function SearchFoodView({
     >
       {/* Header */}
       <View
-        className="p-4 flex-row items-center z-10 shrink-0"
+        className="p-4 flex-row items-center justify-between z-10 shrink-0"
         style={{ paddingTop: Math.max(insets.top, 16) }}
       >
         <Pressable
           onPress={onBack}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
           style={({ pressed }) => [{ transform: [{ scale: pressed ? 0.9 : 1 }] }]}
           className="w-10 h-10 -ml-2 rounded-full items-center justify-center bg-zinc-900"
         >
           <Feather name="arrow-left" size={20} color="white" />
         </Pressable>
-        <Text className="text-lg font-bold flex-1 text-center pr-8 text-white">
-          {titleOverride || "Search food"}
+        <Text className="text-lg font-bold text-white">
+          {titleOverride || "Add food"}
         </Text>
+        <Pressable
+          onPress={onCustomFood}
+          style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]}
+          className="bg-zinc-900 border border-zinc-800 px-3 py-1.5 rounded-full"
+        >
+          <Text className="text-xs font-semibold text-green-400">+ Custom</Text>
+        </Pressable>
       </View>
 
       {/* Search Input */}
-      <View className="px-4 pb-4 shrink-0 z-20">
+      <View className="px-4 pb-3 shrink-0 z-20">
         <View className="relative justify-center">
           <View className="absolute left-4 z-10">
             <Feather name="search" size={20} color="#a1a1aa" />
@@ -310,7 +336,7 @@ export function SearchFoodView({
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Search Indian dishes, dals, brands..."
+            placeholder="Search poha, dal, dosa, chai..."
             placeholderTextColor="#71717a"
             autoFocus
             className="w-full bg-zinc-800 rounded-full pl-12 pr-12 py-3.5 text-white text-base border border-zinc-700"
@@ -318,6 +344,8 @@ export function SearchFoodView({
           {query.length > 0 && (
             <Pressable
               onPress={() => setQuery("")}
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
               className="absolute right-4 w-6 h-6 rounded-full bg-zinc-700/80 items-center justify-center"
             >
               <Feather name="x" size={14} color="#a1a1aa" />
@@ -325,24 +353,93 @@ export function SearchFoodView({
           )}
         </View>
 
+        {/* Filter Chips */}
+        <View className="mt-3 flex-row flex-wrap items-center gap-2">
+          {(
+            [
+              { id: "all", label: "All" },
+              { id: "favorites", label: `Favorites${favorites.length ? ` (${favorites.length})` : ""}` },
+              ...(onCopyYesterdayMeal && !singleSelectOnly
+                ? [{ id: "yesterday", label: "Yesterday" }]
+                : []),
+            ] as { id: "all" | "favorites" | "yesterday"; label: string }[]
+          ).map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <Pressable
+                key={tab.id}
+                onPress={() => {
+                  hapticLight();
+                  setActiveTab(tab.id);
+                  if (query.trim().length > 0 && tab.id !== "all") {
+                    setQuery("");
+                  }
+                }}
+                className={`px-3.5 py-1.5 rounded-full border ${
+                  active
+                    ? "bg-green-500/15 border-green-500/50"
+                    : "bg-zinc-900 border-zinc-800"
+                }`}
+              >
+                <Text
+                  className={`text-xs font-semibold ${
+                    active ? "text-green-400" : "text-zinc-400"
+                  }`}
+                >
+                  {tab.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+          {!singleSelectOnly && (
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                if (isMultiSelectMode) {
+                  exitMultiSelectMode();
+                } else {
+                  setIsMultiSelectMode(true);
+                }
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={
+                isMultiSelectMode ? "Exit multi-add mode" : "Select multiple foods"
+              }
+              accessibilityState={{ selected: isMultiSelectMode }}
+              className={`px-3 py-1.5 rounded-full border flex-row items-center gap-1 ${
+                isMultiSelectMode
+                  ? "bg-green-500 border-green-500"
+                  : "bg-zinc-900 border-zinc-800"
+              }`}
+            >
+              <Feather
+                name={isMultiSelectMode ? "check-square" : "plus-square"}
+                size={12}
+                color={isMultiSelectMode ? "#000000" : "#a1a1aa"}
+              />
+              <Text
+                className={`text-xs font-semibold ${
+                  isMultiSelectMode ? "text-black" : "text-zinc-300"
+                }`}
+              >
+                Multi-add
+              </Text>
+            </Pressable>
+          )}
+        </View>
+
         {isMultiSelectMode && (
           <Animated.View
             entering={FadeInUp.duration(200)}
-            className="mt-3 flex-row items-center justify-between bg-green-500/10 border border-green-500/30 rounded-full px-4 py-2.5"
+            className="mt-2.5 flex-row items-center justify-between bg-green-500/10 border border-green-500/30 rounded-full px-4 py-2"
           >
-            <Text className="text-sm text-green-400 font-medium">
-              Multi-select mode • Tap items to select
+            <Text className="text-xs text-green-400 font-medium">
+              Tap foods to add together
             </Text>
             <Pressable hitSlop={10} onPress={exitMultiSelectMode}>
-              <Text className="text-green-400 font-medium text-sm">Exit</Text>
+              <Text className="text-green-400 font-semibold text-xs">Cancel</Text>
             </Pressable>
           </Animated.View>
-        )}
-
-        {!isMultiSelectMode && !singleSelectOnly && (
-          <Text className="text-xs text-zinc-600 mt-3 text-center">
-            Tap to select • Press &amp; hold to multi-select
-          </Text>
         )}
       </View>
 
@@ -356,13 +453,18 @@ export function SearchFoodView({
         {isIdleQuery && (
           <View className="mb-6">
             {/* Copy Yesterday's Meals */}
-            {onCopyYesterdayMeal && yesterdayMeals.length > 0 && (
+            {(activeTab === "all" || activeTab === "yesterday") &&
+              onCopyYesterdayMeal &&
+              yesterdayMeals.length > 0 && (
               <View className="mb-6">
                 <Text className="text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-3">
-                  Copy Yesterday&apos;s Meal
+                  Repeat Yesterday&apos;s Meal
                 </Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                  <View className="flex-row gap-3">
+                <ScrollView
+                  horizontal={activeTab === "all"}
+                  showsHorizontalScrollIndicator={false}
+                >
+                  <View className={activeTab === "all" ? "flex-row gap-3" : "gap-3"}>
                     {yesterdayMeals.map((grp) => (
                       <Pressable
                         key={grp.mealId}
@@ -371,7 +473,9 @@ export function SearchFoodView({
                           onCopyYesterdayMeal(grp);
                         }}
                         style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]}
-                        className="bg-zinc-900 border border-zinc-800 rounded-2xl px-4 py-3 min-w-[180px]"
+                        className={`bg-zinc-900 border border-zinc-800 rounded-2xl px-4 py-3 ${
+                          activeTab === "all" ? "min-w-[180px]" : "w-full"
+                        }`}
                       >
                         <View className="flex-row items-center justify-between mb-1">
                           <Text className="text-xs font-bold text-green-400 uppercase">
@@ -383,7 +487,7 @@ export function SearchFoodView({
                           {grp.items.map((i) => i.name).join(", ")}
                         </Text>
                         <Text style={TABULAR_NUMS} className="text-zinc-400 text-xs mt-1">
-                          {grp.totalCalories} kcal • {grp.items.length} item{grp.items.length > 1 ? "s" : ""}
+                          {grp.totalCalories} cal • {grp.items.length} item{grp.items.length > 1 ? "s" : ""}
                         </Text>
                       </Pressable>
                     ))}
@@ -391,8 +495,16 @@ export function SearchFoodView({
                 </ScrollView>
               </View>
             )}
+            {activeTab === "yesterday" && yesterdayMeals.length === 0 && (
+              <View className="bg-zinc-900/50 border border-zinc-800/70 rounded-2xl p-4 mb-6">
+                <Text className="text-zinc-500 text-sm">
+                  No meals logged yesterday to repeat yet.
+                </Text>
+              </View>
+            )}
 
             {/* Favorites */}
+            {(activeTab === "all" || activeTab === "favorites") && (
             <View>
               <Text className="text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-2">
                 Favorites {favItems.length > 0 ? `(${favItems.length})` : ""}
@@ -400,14 +512,12 @@ export function SearchFoodView({
               {favItems.length === 0 ? (
                 <View className="bg-zinc-900/50 border border-zinc-800/70 rounded-2xl p-4">
                   <Text className="text-zinc-500 text-sm">
-                    Tap the star on any search result to pin your daily staples here.
+                    Tap the star on any food result to save your daily staples here.
                   </Text>
                 </View>
               ) : (
                 favItems.map((item, idx) => {
                   const isSelected = isItemSelected(item.data);
-                  const hasCustomServ =
-                    item.data.unit && item.data.unit !== "g" && Number(item.data.servingSize) !== 100;
                   return (
                     <View
                       key={`fav-${item.data.name}-${idx}`}
@@ -429,15 +539,20 @@ export function SearchFoodView({
                         )}
                         <View className="flex-1">
                           <Text className="font-bold text-white text-[16px]">{item.name}</Text>
-                          <Text style={TABULAR_NUMS} className="text-xs text-zinc-500 mt-0.5">
-                            {item.data.calories} kcal / 100g
-                            {hasCustomServ ? ` • 1 ${item.data.unit} (${item.data.servingSize}g)` : ""}
+                          <Text style={TABULAR_NUMS} className="text-xs text-zinc-400 mt-0.5">
+                            {formatConsumerServingLine(
+                              item.data.calories,
+                              item.data.servingSize,
+                              item.data.unit,
+                            )}
                           </Text>
                         </View>
                       </Pressable>
                       <Pressable
                         onPress={() => handleToggleFavorite(item.data)}
                         hitSlop={10}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove ${item.name} from favorites`}
                         className="p-2"
                       >
                         <Feather name="star" size={18} color="#facc15" />
@@ -447,19 +562,45 @@ export function SearchFoodView({
                 })
               )}
             </View>
+            )}
           </View>
         )}
 
         {!isIdleQuery && searchError ? (
-          <View className="flex-1 items-center justify-center mt-20 px-6">
-            <Feather name="wifi-off" size={28} color="#71717a" />
-            <Text className="text-zinc-400 text-base text-center mt-3">{searchError}</Text>
+          <View className="flex-1 items-center justify-center mt-12">
+            <StateView
+              icon="wifi-off"
+              tone={isConnected ? "error" : "warning"}
+              title={isConnected ? "Search unavailable" : "You're offline"}
+              description={
+                isConnected
+                  ? searchError
+                  : "Pick from Favorites while offline, or reconnect and retry."
+              }
+              primaryLabel="Retry search"
+              onPrimary={() => setRetryKey((k) => k + 1)}
+              secondaryLabel={!isConnected ? "Open Favorites" : undefined}
+              onSecondary={
+                !isConnected
+                  ? () => {
+                      setActiveTab("favorites");
+                      setQuery("");
+                    }
+                  : undefined
+              }
+            />
           </View>
         ) : showEmptyState ? (
-          <View className="flex-1 items-center justify-center mt-20">
-            <Text className="text-zinc-500 text-base">
-              No results found for &quot;{query}&quot;
-            </Text>
+          <View className="flex-1 items-center justify-center mt-12">
+            <StateView
+              icon="search"
+              tone="neutral"
+              title={`No results for "${query}"`}
+              description="Check the spelling or add it as a custom food."
+              primaryLabel="Add custom food"
+              primaryIcon="plus"
+              onPrimary={onCustomFood}
+            />
           </View>
         ) : isLoading && query.length >= 2 ? (
           <SearchResultsSkeleton count={5} />
@@ -468,8 +609,6 @@ export function SearchFoodView({
             {displayList.map((item, idx) => {
               const isSelected = isItemSelected(item.data);
               const isFav = favoriteNames.has(item.data.name.trim().toLowerCase());
-              const hasCustomServ =
-                item.data.unit && item.data.unit !== "g" && Number(item.data.servingSize) > 0;
 
               return (
                 <View
@@ -501,22 +640,21 @@ export function SearchFoodView({
                     )}
 
                     <View className="flex-1">
-                      <Text className="font-bold text-white text-[17px] mb-0.5">
+                      <Text className="font-bold text-white text-[16.5px] mb-0.5">
                         {item.name}
                       </Text>
                       <View className="flex-row items-center gap-2 mt-1 flex-wrap">
-                        <View className="bg-zinc-800 px-2 py-0.5 rounded flex-row items-center">
-                          <Text className="text-[10px] text-zinc-400 font-medium uppercase tracking-wider">
-                            {item.category}
-                          </Text>
-                        </View>
-                        <Text style={TABULAR_NUMS} className="text-sm text-zinc-500">
-                          {item.data.calories} kcal / 100g
+                        <Text style={TABULAR_NUMS} className="text-sm text-zinc-400">
+                          {formatConsumerServingLine(
+                            item.data.calories,
+                            item.data.servingSize,
+                            item.data.unit,
+                          )}
                         </Text>
-                        {hasCustomServ && item.data.unit !== "g" && (
-                          <View className="bg-green-500/10 border border-green-500/20 px-2 py-0.5 rounded">
-                            <Text style={TABULAR_NUMS} className="text-[10px] text-green-400 font-medium">
-                              1 {item.data.unit} = {item.data.servingSize}g
+                        {item.data.source === "custom" && (
+                          <View className="bg-zinc-800 px-2 py-0.5 rounded">
+                            <Text className="text-[10px] text-zinc-400 font-medium">
+                              Custom
                             </Text>
                           </View>
                         )}

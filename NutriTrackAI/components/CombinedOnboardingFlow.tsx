@@ -16,6 +16,15 @@ import Animated, {
   SlideInLeft,
   SlideOutRight,
   ZoomIn,
+  useSharedValue,
+  useAnimatedStyle,
+  useReducedMotion,
+  withRepeat,
+  withSequence,
+  withDelay,
+  withTiming,
+  cancelAnimation,
+  ReduceMotion,
 } from "react-native-reanimated";
 import { Feather } from "@expo/vector-icons";
 import Slider from "@react-native-community/slider";
@@ -783,8 +792,44 @@ interface CalculationStepProps {
   onComplete: () => void;
 }
 
+function LoadingDot({ delay, reducedMotion }: { delay: number; reducedMotion: boolean }) {
+  const progress = useSharedValue(0);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      cancelAnimation(progress);
+      progress.value = 0.7;
+      return;
+    }
+    progress.value = withDelay(
+      delay,
+      withRepeat(
+        withSequence(
+          withTiming(1, { duration: 420, reduceMotion: ReduceMotion.System }),
+          withTiming(0, { duration: 420, reduceMotion: ReduceMotion.System }),
+        ),
+        -1,
+      ),
+    );
+    return () => cancelAnimation(progress);
+  }, [delay, progress, reducedMotion]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: 0.35 + progress.value * 0.65,
+    transform: [{ scale: 0.8 + progress.value * 0.35 }],
+  }));
+
+  return (
+    <Animated.View
+      className="w-3 h-3 bg-white rounded-full"
+      style={animatedStyle}
+    />
+  );
+}
+
 function CalculationStep({ onComplete }: CalculationStepProps) {
   const [msgIdx, setMsgIdx] = useState(0);
+  const reducedMotion = useReducedMotion();
 
   useEffect(() => {
     const msgInterval = setInterval(() => {
@@ -803,25 +848,16 @@ function CalculationStep({ onComplete }: CalculationStepProps) {
 
   return (
     <View className="flex-1 bg-black w-full items-center justify-center px-8">
-      {/* Dot animation (pseudo implementation using a single spinning icon for simplicity, 
-      or we can use Reanimated loops if desired. Let's stick with simple RN views.)
-      */}
-      <View className="mb-8 flex-row gap-2">
-        {[0, 1, 2].map((i) => {
-          return (
-            <Animated.View
-              key={i}
-              className="w-3 h-3 bg-white rounded-full"
-              // In real implementation could use withRepeat + withSequence
-            />
-          );
-        })}
+      <View className="mb-8 flex-row gap-2.5" accessibilityLabel="Calculating your plan">
+        {[0, 180, 360].map((delay) => (
+          <LoadingDot key={delay} delay={delay} reducedMotion={reducedMotion} />
+        ))}
       </View>
 
       <Text className="text-3xl font-bold mb-3 text-center text-white">
         Creating your plan…
       </Text>
-      <Text className="text-zinc-500 text-center mb-8">
+      <Text className="text-zinc-400 text-center mb-8">
         Calculating your calorie target and macro balance
       </Text>
 
@@ -831,7 +867,7 @@ function CalculationStep({ onComplete }: CalculationStepProps) {
           key={msgIdx}
           entering={FadeIn.duration(300)}
           exiting={FadeOut.duration(300)}
-          className="text-sm text-zinc-600 text-center absolute"
+          className="text-sm text-zinc-400 text-center absolute"
         >
           {LOADING_MESSAGES[msgIdx]}
         </Animated.Text>
@@ -902,7 +938,7 @@ function PlanRevealStep({
               ⚠️ Timeline adjusted for safety
             </Text>
             <Text className="text-xs text-amber-400/70 mt-1">
-              Your original timeline required a deficit above 1,000 kcal/day.
+              Your original timeline required a deficit above 1,000 cal/day.
               We've extended it to {plan.estimatedWeeks} weeks — safer and more
               sustainable.
             </Text>
@@ -914,14 +950,14 @@ function PlanRevealStep({
               ⚠️ Minimum safe calorie floor applied
             </Text>
             <Text className="text-xs text-amber-400/70 mt-1">
-              We kept your target at {plan.goalCalories.toLocaleString()} kcal/day for safe nutrition.
+              We kept your target at {plan.goalCalories.toLocaleString()} cal/day for safe nutrition.
             </Text>
           </View>
         )}
         {plan.warningAggressiveGain && (
           <View className="mb-6 p-4 bg-amber-500/10 border border-amber-500/30 rounded-2xl">
             <Text className="text-sm text-amber-400 font-medium">
-              ⚠️ Surplus capped at 500 kcal/day
+              ⚠️ Surplus capped at 500 cal/day
             </Text>
             <Text className="text-xs text-amber-400/70 mt-1">
               Exceeding this leads to excess fat gain rather than muscle.
@@ -938,7 +974,7 @@ function PlanRevealStep({
           <Text className="text-6xl font-bold tracking-tight text-white">
             {plan.goalCalories.toLocaleString()}
           </Text>
-          <Text className="text-zinc-600 text-lg mt-1">kcal</Text>
+          <Text className="text-zinc-400 text-lg mt-1">cal</Text>
         </View>
 
         {/* Macro targets */}
@@ -998,22 +1034,22 @@ function PlanRevealStep({
           </View>
         </View>
 
-        {/* TDEE reference */}
+        {/* Maintenance reference */}
         <View className="p-4 bg-zinc-900 border border-zinc-800 rounded-2xl flex-col gap-1 mb-8">
-          <Text className="text-xs text-zinc-500">
-            <Text className="text-zinc-400">BMR</Text> —{" "}
-            {plan.bmr.toLocaleString()} kcal (base metabolic rate)
+          <Text className="text-xs text-zinc-400">
+            <Text className="text-zinc-300">Resting Burn</Text> —{" "}
+            {plan.bmr.toLocaleString()} cal (at rest)
           </Text>
-          <Text className="text-xs text-zinc-500">
-            <Text className="text-zinc-400">TDEE</Text> —{" "}
-            {plan.tdee.toLocaleString()} kcal (with activity)
+          <Text className="text-xs text-zinc-400">
+            <Text className="text-zinc-300">Daily Maintenance</Text> —{" "}
+            {plan.tdee.toLocaleString()} cal (with activity)
           </Text>
           {plan.goal !== "maintain" && (
-            <Text className="text-xs text-zinc-500">
-              <Text className="text-zinc-400">
+            <Text className="text-xs text-zinc-400">
+              <Text className="text-zinc-300">
                 Daily {plan.dailyDelta < 0 ? "deficit" : "surplus"}
               </Text>{" "}
-              — {Math.abs(plan.dailyDelta).toLocaleString()} kcal
+              — {Math.abs(plan.dailyDelta).toLocaleString()} cal
             </Text>
           )}
         </View>

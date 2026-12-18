@@ -28,7 +28,6 @@ import {
   LogOut,
   Edit2,
   X,
-  Camera,
   Check,
   Clock,
   ArrowLeft,
@@ -66,6 +65,7 @@ import {
 import { PRIVACY_POLICY_URL } from "../lib/compliance";
 import { scheduleRemindersFromPrefs } from "../lib/notifications";
 import { MedicalDisclaimerModal } from "./MedicalDisclaimerModal";
+import { StateView } from "./StateView";
 
 const { height: SCREEN_HEIGHT } = Dimensions.get("window");
 
@@ -107,12 +107,9 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
   const [notificationSettings, setNotificationSettings] = useState({
     dailyReminders: true, mealAlerts: true, goalUpdates: false
   });
-  const [unitsSettings, setUnitsSettings] = useState({
-    weightUnit: "Kilograms (kg)", heightUnit: "Centimeters (cm)", energyUnit: "Kilocalories (kcal)", language: "English"
-  });
-  const [privacySettings, setPrivacySettings] = useState({
-    privateProfile: false, showInLeaderboard: false, dataSharing: false, biometricLock: false
-  });
+  const unitsSettings = {
+    weightUnit: "Kilograms (kg)", heightUnit: "Centimeters (cm)", energyUnit: "Calories (cal)", language: "English"
+  };
 
   const prefsKey = user?.id ? `user_prefs:${user.id}` : null;
 
@@ -123,28 +120,27 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
         if (!raw) return;
         const parsed = JSON.parse(raw);
         if (parsed.notificationSettings) setNotificationSettings(parsed.notificationSettings);
-        if (parsed.unitsSettings) setUnitsSettings(parsed.unitsSettings);
-        if (parsed.privacySettings) setPrivacySettings(parsed.privacySettings);
       })
       .catch(() => {});
   }, [prefsKey]);
 
   const persistPrefs = (next: {
     notificationSettings?: typeof notificationSettings;
-    unitsSettings?: typeof unitsSettings;
-    privacySettings?: typeof privacySettings;
   }) => {
     if (!prefsKey) return;
     const merged = {
       notificationSettings: next.notificationSettings ?? notificationSettings,
-      unitsSettings: next.unitsSettings ?? unitsSettings,
-      privacySettings: next.privacySettings ?? privacySettings,
     };
     AsyncStorage.setItem(prefsKey, JSON.stringify(merged)).catch(() => {});
   };
 
   // Fetch Profile Data
-  const { data: profile, isLoading: isProfileLoading } = useQuery({
+  const {
+    data: profile,
+    isLoading: isProfileLoading,
+    isError: isProfileError,
+    refetch: refetchProfile,
+  } = useQuery({
     queryKey: queryKeys.profile(user?.id),
     enabled: !!user?.id,
     queryFn: async () => {
@@ -294,7 +290,7 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
       if (plan.warningFloorHit || plan.warningCapped) {
         Alert.alert(
           'Plan Adjusted for Safety',
-          `Your daily target was set to ${plan.goalCalories} kcal/day (estimated ~${plan.estimatedWeeks} weeks).`
+          `Your daily target was set to ${plan.goalCalories} cal/day (estimated ~${plan.estimatedWeeks} weeks).`
         );
       }
     } catch (error: any) {
@@ -366,10 +362,47 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
     setExpandedSection(expandedSection === section ? null : section);
   };
 
-  if (isProfileLoading || !profile) {
+  if (isProfileLoading) {
     return (
       <View className="flex-1 bg-black w-full items-center justify-center">
         <ActivityIndicator size="large" color="#22c55e" />
+      </View>
+    );
+  }
+
+  if (isProfileError || !profile) {
+    return (
+      <View className="flex-1 bg-black w-full">
+        <View
+          className="px-6 pb-4 items-center flex-row justify-center relative"
+          style={{ paddingTop: Math.max(insets.top, 32) }}
+        >
+          {onBack && (
+            <Pressable
+              onPress={onBack}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+              className="absolute left-6 w-10 h-10 rounded-full bg-zinc-900 items-center justify-center"
+              style={{ top: Math.max(insets.top, 24) }}
+            >
+              <ArrowLeft size={20} color="#fff" />
+            </Pressable>
+          )}
+          <Text className="text-xl font-bold text-white tracking-tight">Profile</Text>
+        </View>
+        <View className="flex-1 items-center justify-center px-6">
+          <StateView
+            card
+            icon="user-x"
+            tone="error"
+            title="Couldn't load your profile"
+            description="Check your connection and try again."
+            primaryLabel="Try again"
+            onPrimary={() => refetchProfile()}
+            secondaryLabel={onBack ? "Go back" : undefined}
+            onSecondary={onBack}
+          />
+        </View>
       </View>
     );
   }
@@ -384,9 +417,11 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
         className="px-6 pb-6 items-center flex-row justify-center relative"
         style={{ paddingTop: Math.max(insets.top, 32) }}
       >
-        <Pressable 
-          onPress={onBack} 
-          className="absolute left-6 w-10 h-10 items-center justify-center" 
+        <Pressable
+          onPress={onBack}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          className="absolute left-6 w-10 h-10 items-center justify-center"
           style={{ top: Math.max(insets.top, 24) }}
         >
           <ArrowLeft size={24} color="#fff" />
@@ -409,11 +444,6 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
                     {userInitials}
                   </Text>
                 </View>
-                <Pressable
-                  className="absolute bottom-[-4px] right-[-4px] w-8 h-8 bg-green-500 rounded-full items-center justify-center border-2 border-black"
-                >
-                  <Camera size={14} color="black" />
-                </Pressable>
               </View>
 
               <View className="flex-1 pt-2">
@@ -469,7 +499,7 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
                   <Text className="text-xs text-zinc-500 font-medium">Daily Avg</Text>
                 </View>
                 <Text className="text-xl font-bold text-white mb-1">{appStats?.avgCalories || 0}</Text>
-                <Text className="text-[10px] text-zinc-500">Last 7 days (kcal)</Text>
+                <Text className="text-[10px] text-zinc-400">Last 7 days (cal)</Text>
               </View>
             </View>
           </View>
@@ -481,7 +511,7 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
               <View className="flex-row justify-between mb-4 border-b border-zinc-800 pb-4">
                  <View className="items-center flex-1">
                    <Text className="text-xs text-zinc-500 mb-1">Daily Calories</Text>
-                   <Text className="text-lg font-bold text-white">{profile.calorie_goal} kcal</Text>
+                   <Text className="text-lg font-bold text-white">{profile.calorie_goal} cal</Text>
                  </View>
                  <View className="items-center border-l border-zinc-800 flex-1">
                    <Text className="text-xs text-zinc-500 mb-1">Target Weight</Text>
@@ -491,7 +521,7 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
 
               <View className="flex-row justify-between items-center mb-4">
                  <View className="items-center flex-1">
-                   <Text className="text-xs text-green-400 mb-1">Protein</Text>
+                   <Text className="text-xs text-cyan-400 mb-1">Protein</Text>
                    <Text className="text-sm font-bold text-white">{profile.protein_goal_g}g</Text>
                  </View>
                  <View className="items-center border-l border-zinc-800 flex-1">
@@ -506,12 +536,12 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
 
               <View className="bg-zinc-800/50 p-3 rounded-xl flex-row justify-between">
                 <View>
-                   <Text className="text-xs text-zinc-500 mb-0.5">BMR</Text>
-                   <Text className="text-sm font-bold text-zinc-300">{profile.bmr} kcal</Text>
+                   <Text className="text-xs text-zinc-500 mb-0.5">Resting Burn</Text>
+                   <Text className="text-sm font-bold text-zinc-300">{profile.bmr} cal</Text>
                 </View>
                 <View className="items-end">
-                   <Text className="text-xs text-zinc-500 mb-0.5">TDEE</Text>
-                   <Text className="text-sm font-bold text-zinc-300">{profile.tdee} kcal</Text>
+                   <Text className="text-xs text-zinc-500 mb-0.5">Daily Maintenance</Text>
+                   <Text className="text-sm font-bold text-zinc-300">{profile.tdee} cal</Text>
                 </View>
               </View>
             </View>
@@ -593,7 +623,12 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
         >
            <View className="flex-row justify-between items-center px-6 pb-4">
               <Text className="text-2xl font-bold text-white tracking-tight">Edit Profile</Text>
-              <Pressable onPress={() => setShowEditProfile(false)} className="p-2 bg-zinc-800 rounded-full">
+              <Pressable
+                onPress={() => setShowEditProfile(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close edit profile"
+                className="p-2 bg-zinc-800 rounded-full"
+              >
                 <X size={20} color="#a1a1aa" />
               </Pressable>
            </View>
@@ -769,7 +804,12 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
             
             <View className="flex-row justify-between items-center mb-6">
               <Text className="text-lg font-bold text-white">Settings</Text>
-              <Pressable onPress={() => setExpandedSection(null)} className="p-2 bg-zinc-800 rounded-full">
+              <Pressable
+                onPress={() => setExpandedSection(null)}
+                accessibilityRole="button"
+                accessibilityLabel="Close settings"
+                className="p-2 bg-zinc-800 rounded-full"
+              >
                 <X size={20} color="#a1a1aa" />
               </Pressable>
             </View>
@@ -825,29 +865,23 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
 
                 {expandedSection === "units" && (
                   <View>
-                    <Text className="text-xs font-medium text-zinc-400 mb-3 uppercase tracking-wider">Units</Text>
+                    <Text className="text-xs font-medium text-zinc-400 mb-3 uppercase tracking-wider">Units & Language</Text>
                     <View className="bg-zinc-800 border border-zinc-700 rounded-xl overflow-hidden">
-                      <SettingOption label="Weight Unit" value={unitsSettings.weightUnit} isFirst />
+                      <SettingOption label="Weight Unit" value={unitsSettings.weightUnit} />
                       <SettingOption label="Height Unit" value={unitsSettings.heightUnit} />
                       <SettingOption label="Energy Unit" value={unitsSettings.energyUnit} />
                       <SettingOption label="Language" value={unitsSettings.language} isLast />
                     </View>
+                    <Text className="text-xs text-zinc-400 mt-3">
+                      Metric units and English are fixed for now.
+                    </Text>
                   </View>
                 )}
 
                 {expandedSection === "privacy" && (
-                  <View className="gap-4">
-                    <View>
-                      <Text className="text-xs font-medium text-zinc-400 mb-3 uppercase tracking-wider">Privacy & Security (saved on device)</Text>
-                      <View className="flex-col gap-2">
-                        <SettingToggle label="Private Profile" enabled={privacySettings.privateProfile} onToggle={(v: boolean) => { const next = {...privacySettings, privateProfile: v}; setPrivacySettings(next); persistPrefs({ privacySettings: next }); }} />
-                        <SettingToggle label="Show in Leaderboard" enabled={privacySettings.showInLeaderboard} onToggle={(v: boolean) => { const next = {...privacySettings, showInLeaderboard: v}; setPrivacySettings(next); persistPrefs({ privacySettings: next }); }} />
-                        <SettingToggle label="Data Sharing" enabled={privacySettings.dataSharing} onToggle={(v: boolean) => { const next = {...privacySettings, dataSharing: v}; setPrivacySettings(next); persistPrefs({ privacySettings: next }); }} />
-                        <SettingToggle label="Biometric Lock" enabled={privacySettings.biometricLock} onToggle={(v: boolean) => { const next = {...privacySettings, biometricLock: v}; setPrivacySettings(next); persistPrefs({ privacySettings: next }); }} />
-                      </View>
-                    </View>
-
-                    <View className="gap-2 pt-2 border-t border-zinc-800">
+                  <View>
+                    <Text className="text-xs font-medium text-zinc-400 mb-3 uppercase tracking-wider">Privacy & Data</Text>
+                    <View className="gap-2">
                       <Pressable
                         onPress={() => Linking.openURL(PRIVACY_POLICY_URL).catch(() => Alert.alert('Unavailable', 'Could not open Privacy Policy URL.'))}
                         className="w-full p-4 bg-zinc-800 border border-zinc-700 rounded-xl flex-row items-center justify-between"
@@ -935,14 +969,11 @@ function SettingToggle({ label, enabled, onToggle }: any) {
   );
 }
 
-function SettingOption({ label, value, isLast = false }: any) {
+function SettingOption({ label, value, isLast = false }: { label: string; value: string; isLast?: boolean }) {
   return (
-    <Pressable className={`w-full flex-row items-center justify-between p-4 ${!isLast ? "border-b border-zinc-700" : ""}`}>
+    <View className={`w-full flex-row items-center justify-between p-4 ${!isLast ? "border-b border-zinc-700" : ""}`}>
       <Text className="text-sm text-zinc-400">{label}</Text>
-      <View className="flex-row items-center gap-2">
-        <Text className="text-sm font-medium text-white">{value}</Text>
-        <ChevronRight size={16} color="#52525b" />
-      </View>
-    </Pressable>
+      <Text className="text-sm font-medium text-white">{value}</Text>
+    </View>
   );
 }

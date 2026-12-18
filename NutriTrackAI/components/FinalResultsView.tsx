@@ -38,7 +38,7 @@ const MOCK_RESULT: FinalResultData = {
   image: getFoodCategoryUri("Samosa"),
   calories: 550,
   macros: {
-    protein: { label: "Protein", value: 10, unit: "g", color: "bg-green-500" },
+    protein: { label: "Protein", value: 10, unit: "g", color: "bg-cyan-400" },
     carbs: { label: "Carbs", value: 65, unit: "g", color: "bg-yellow-500" },
     fat: { label: "Fat", value: 32, unit: "g", color: "bg-blue-500" },
   },
@@ -83,6 +83,8 @@ export function FinalResultsView({
       >
         <Pressable
           onPress={onBack}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
           style={({ pressed }) => [
             { transform: [{ scale: pressed ? 0.9 : 1 }] },
           ]}
@@ -93,20 +95,12 @@ export function FinalResultsView({
 
         <View className="items-center">
           <Text className="text-lg font-bold text-white">{data.name}</Text>
-          <Text className="text-xs text-zinc-500">
+          <Text className="text-xs text-zinc-400">
             {data.mealType} • {data.timestamp}
           </Text>
         </View>
 
-        <Pressable
-          onPress={onBack} // assuming pencil is another back or edit action
-          style={({ pressed }) => [
-            { transform: [{ scale: pressed ? 0.9 : 1 }] },
-          ]}
-          className="w-10 h-10 rounded-full bg-zinc-900 items-center justify-center"
-        >
-          <Feather name="edit-2" size={18} color="white" />
-        </Pressable>
+        <View className="w-10" />
       </View>
 
       {/* Scrollable Content */}
@@ -138,7 +132,7 @@ export function FinalResultsView({
               <Text className="text-5xl font-bold text-white tracking-tighter">
                 {data.calories}
               </Text>
-              <Text className="text-lg text-zinc-500 font-medium">kcal</Text>
+              <Text className="text-lg text-zinc-400 font-medium">cal</Text>
             </View>
           </View>
 

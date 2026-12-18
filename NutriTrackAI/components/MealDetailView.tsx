@@ -20,6 +20,7 @@ import Animated, {
 import { GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ImageWithFallback } from "./ImageWithFallback";
+import { StateView } from "./StateView";
 import { getFoodCategoryUri } from "../lib/foodVisuals";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase, useSession } from "../lib/supabase";
@@ -47,7 +48,7 @@ export function MealDetailView({
     if (showMenu) menuSheet.reset();
   }, [showMenu]);
 
-  const { data: mealData, isLoading } = useQuery({
+  const { data: mealData, isLoading, isError, refetch } = useQuery({
     queryKey: queryKeys.meal(mealId),
     queryFn: async () => {
       const { data, error } = await supabase
@@ -130,6 +131,8 @@ export function MealDetailView({
       >
         <Pressable
           onPress={onBack}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
           style={({ pressed }) => [
             { transform: [{ scale: pressed ? 0.9 : 1 }] },
           ]}
@@ -155,6 +158,8 @@ export function MealDetailView({
 
         <Pressable
           onPress={() => setShowMenu(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Meal options"
           style={({ pressed }) => [
             { transform: [{ scale: pressed ? 0.9 : 1 }] },
           ]}
@@ -192,7 +197,7 @@ export function MealDetailView({
             {/* Nutrition Summary Card */}
             <View className="bg-zinc-900 rounded-[32px] p-6 mb-6 border border-zinc-800">
               <View className="items-center mb-8">
-                <Text className="text-xs font-semibold text-zinc-500 tracking-widest uppercase mb-1">
+                <Text className="text-xs font-semibold text-zinc-400 tracking-widest uppercase mb-1">
                   Total Energy
                 </Text>
                 <View className="flex-row items-baseline justify-center gap-1">
@@ -202,7 +207,7 @@ export function MealDetailView({
                   >
                     {totalCalories}
                   </Text>
-                  <Text className="text-lg text-zinc-500 font-medium">kcal</Text>
+                  <Text className="text-lg text-zinc-400 font-medium">cal</Text>
                 </View>
               </View>
 
@@ -273,8 +278,8 @@ export function MealDetailView({
                           {ing.food_name}
                         </Text>
                       </View>
-                      <Text className="text-sm text-zinc-500 font-medium tabular-nums">
-                        {Math.round(ing.weight_g || 100)}g • {Math.round(ing.calories || 0)} kcal
+                      <Text className="text-sm text-zinc-400 font-medium tabular-nums">
+                        {Math.round(ing.weight_g || 100)}g • {Math.round(ing.calories || 0)} cal
                       </Text>
                     </View>
                   ))}
@@ -282,9 +287,29 @@ export function MealDetailView({
               </View>
             )}
           </>
+        ) : isError ? (
+          <View className="items-center justify-center py-14">
+            <StateView
+              card
+              icon="wifi-off"
+              tone="error"
+              title="Couldn't load this meal"
+              description="Check your connection and try again."
+              primaryLabel="Retry"
+              onPrimary={() => refetch()}
+            />
+          </View>
         ) : (
-          <View className="items-center justify-center py-20">
-            <Text className="text-zinc-500">Meal not found.</Text>
+          <View className="items-center justify-center py-14">
+            <StateView
+              card
+              icon="trash-2"
+              tone="neutral"
+              title="Meal not found"
+              description="This meal may have been deleted."
+              primaryLabel="Go back"
+              onPrimary={onBack}
+            />
           </View>
         )}
       </ScrollView>

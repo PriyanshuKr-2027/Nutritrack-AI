@@ -80,12 +80,7 @@ export function ScanningView({
   const runDetection = useCallback(async () => {
     if (doneRef.current) return;
 
-    // Step 0: immediately validated (we got this far, so file exists)
-    setCurrentStep(0);
-    await new Promise(r => setTimeout(r, 600));
-    if (doneRef.current) return;
-
-    // Step 1: calling vision with AbortController so timeouts actually cancel network work
+    // Step 1: photo is already present, start vision call immediately
     setCurrentStep(1);
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -125,10 +120,8 @@ export function ScanningView({
       return;
     }
 
-    // Step 2: nutrition (already embedded in result, but show the step briefly)
+    // Step 2: nutrition is embedded in result — hand off immediately
     setCurrentStep(2);
-    await new Promise(r => setTimeout(r, 800));
-    if (doneRef.current) return;
 
     // Build FoodItem[] from enriched Edge Function response
     const foodItems: FoodItem[] = (result as PhotoDetectResult).foods.map(
@@ -223,6 +216,8 @@ export function ScanningView({
       >
         <Pressable
           onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel meal scan"
           style={({ pressed }) => [{ transform: [{ scale: pressed ? 0.9 : 1 }] }]}
           className="w-10 h-10 rounded-full bg-zinc-800/80 items-center justify-center"
         >

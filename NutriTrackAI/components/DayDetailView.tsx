@@ -24,6 +24,7 @@ import {
   formatDisplayDate,
 } from "../lib/dateUtils";
 import { queryKeys } from "../lib/queryKeys";
+import { StateView } from "./StateView";
 import {
   FLUID_SPRING,
   TABULAR_NUMS,
@@ -72,7 +73,7 @@ export function DayDetailView({
 
   const todayStr = getLocalDateString();
 
-  const { data: currentDay, isLoading, error: queryError } = useQuery({
+  const { data: currentDay, isLoading, error: queryError, refetch } = useQuery({
     queryKey: queryKeys.dayStats(user?.id, viewDate),
     queryFn: async () => {
       const { data: profile } = await supabase
@@ -193,6 +194,8 @@ export function DayDetailView({
       >
         <Pressable
           onPress={onBack}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
           style={({ pressed }) => [
             { transform: [{ scale: pressed ? 0.9 : 1 }] },
           ]}
@@ -250,41 +253,49 @@ export function DayDetailView({
         <Animated.ScrollView
           style={daySwipeStyle}
           className="flex-1 px-6"
-          contentContainerStyle={{ paddingBottom: 120, paddingTop: 24 }}
+          contentContainerStyle={{ paddingBottom: 120, paddingTop: 14 }}
           showsVerticalScrollIndicator={false}
         >
           {/* Daily Calories Section */}
-          <View className="mb-8">
-            <Text className="text-sm font-semibold text-zinc-500 uppercase tracking-widest mb-4">
-              Total Calories
+          <View className="mb-5">
+            <Text className="text-xs font-semibold text-zinc-400 uppercase tracking-widest mb-2.5">
+              Daily Summary
             </Text>
             {isLoading ? (
               <ActivityIndicator color="#22c55e" size="large" />
             ) : queryError ? (
-              <View className="bg-red-500/10 border border-red-500/30 rounded-2xl p-5">
-                <Text className="text-red-400 text-sm text-center">
-                  Could not load data for this day.
-                </Text>
+              <View className="py-6">
+                <StateView
+                  card
+                  compact
+                  icon="alert-circle"
+                  tone="error"
+                  title="Couldn't load data for this day"
+                  description="Check your internet connection and retry."
+                  primaryLabel="Retry"
+                  onPrimary={() => refetch()}
+                />
               </View>
             ) : currentDay ? (
-            <View className="bg-zinc-900 rounded-[32px] p-6 border border-zinc-800">
+            <View className="bg-zinc-900 rounded-[28px] p-5 border border-zinc-800">
               <View className="items-center">
                 <Text
-                  style={[TABULAR_NUMS, { letterSpacing: -1, lineHeight: 52 }]}
-                  className="text-5xl font-bold text-white mb-2"
+                  style={[TABULAR_NUMS, { letterSpacing: -1, lineHeight: 48 }]}
+                  className="text-4xl font-bold text-white mb-1"
                 >
                   {currentDay.totalCalories.toLocaleString()}{" "}
-                  <Text className="text-xl text-zinc-500 font-medium">kcal</Text>
+                  <Text className="text-lg text-zinc-500 font-medium">cal</Text>
                 </Text>
-                <Text className="text-zinc-400 font-medium mb-6">
-                  {currentDay.totalCalories.toLocaleString()} /{" "}
-                  {currentDay.goalCalories.toLocaleString()} kcal
+                <Text style={TABULAR_NUMS} className="text-zinc-400 text-xs font-medium mb-4">
+                  {currentDay.totalCalories.toLocaleString()} of{" "}
+                  {currentDay.goalCalories.toLocaleString()} goal •{" "}
+                  {Math.max(0, Math.round(currentDay.goalCalories - currentDay.totalCalories)).toLocaleString()} left
                 </Text>
 
                 {/* Progress Bar */}
-                <View className="w-full h-4 bg-zinc-800 rounded-full flex-row overflow-hidden">
+                <View className="w-full h-3 bg-zinc-800 rounded-full flex-row overflow-hidden">
                   <View
-                    className="h-full bg-white rounded-full"
+                    className="h-full bg-green-500 rounded-full"
                     style={{
                       width: `${getProgress(
                         currentDay.totalCalories,
@@ -301,83 +312,114 @@ export function DayDetailView({
           {currentDay && (
             <>
 
-          {/* Macro Breakdown Section */}
-          <View className="mb-8">
-            <Text className="text-sm font-semibold text-zinc-500 uppercase tracking-widest mb-4">
-              Macro Breakdown
+          {/* Compact 2x2 Macro Breakdown Section */}
+          <View className="mb-5">
+            <Text className="text-xs font-semibold text-zinc-400 uppercase tracking-widest mb-2.5">
+              Nutrition Balance
             </Text>
-            <View className="bg-zinc-900 rounded-[32px] p-6 border border-zinc-800 flex-col gap-6">
-              {/* Protein */}
-              <View>
-                <View className="flex-row justify-between items-end mb-2">
-                  <Text className="font-bold text-white">Protein</Text>
-                  <Text className="text-sm text-zinc-400 font-medium tabular-nums">
-                    <Text className="text-white">
-                      {currentDay.macros.protein.current}g
-                    </Text>{" "}
-                    / {currentDay.macros.protein.goal}g
-                  </Text>
+            <View className="bg-zinc-900 rounded-[28px] p-5 border border-zinc-800 gap-3.5">
+              {[
+                [
+                  {
+                    label: "Protein",
+                    current: currentDay.macros.protein.current,
+                    goal: currentDay.macros.protein.goal,
+                    colorClass: "bg-cyan-400",
+                  },
+                  {
+                    label: "Carbs",
+                    current: currentDay.macros.carbs.current,
+                    goal: currentDay.macros.carbs.goal,
+                    colorClass: "bg-yellow-400",
+                  },
+                ],
+                [
+                  {
+                    label: "Fat",
+                    current: currentDay.macros.fat.current,
+                    goal: currentDay.macros.fat.goal,
+                    colorClass: "bg-blue-500",
+                  },
+                  {
+                    label: "Fiber",
+                    current: currentDay.nutrients.fiber,
+                    goal: 30,
+                    colorClass: "bg-emerald-400",
+                  },
+                ],
+              ].map((pair, rowIdx) => (
+                <View key={rowIdx} className="flex-row gap-4">
+                  {pair.map((m) => (
+                    <View key={m.label} className="flex-1">
+                      <View className="flex-row justify-between items-baseline mb-1.5">
+                        <Text className="text-xs font-semibold text-zinc-300">{m.label}</Text>
+                        <Text style={TABULAR_NUMS} className="text-xs text-zinc-500 font-medium">
+                          <Text className="text-white font-bold">{Math.round(m.current)}g</Text>/{Math.round(m.goal)}g
+                        </Text>
+                      </View>
+                      <View className="w-full h-2 bg-zinc-800 rounded-full flex-row overflow-hidden">
+                        <View
+                          className={`h-full ${m.colorClass} rounded-full`}
+                          style={{
+                            width: `${getProgress(m.current, m.goal)}%`,
+                          }}
+                        />
+                      </View>
+                    </View>
+                  ))}
                 </View>
-                <View className="w-full h-2.5 bg-zinc-800 rounded-full flex-row overflow-hidden">
-                  <View
-                    className="h-full bg-green-500 rounded-full"
-                    style={{
-                      width: `${getProgress(
-                        currentDay.macros.protein.current,
-                        currentDay.macros.protein.goal
-                      )}%`,
-                    }}
-                  />
-                </View>
-              </View>
+              ))}
+            </View>
+          </View>
 
-              {/* Carbs */}
-              <View>
-                <View className="flex-row justify-between items-end mb-2">
-                  <Text className="font-bold text-white">Carbs</Text>
-                  <Text className="text-sm text-zinc-400 font-medium tabular-nums">
-                    <Text className="text-white">
-                      {currentDay.macros.carbs.current}g
-                    </Text>{" "}
-                    / {currentDay.macros.carbs.goal}g
-                  </Text>
-                </View>
-                <View className="w-full h-2.5 bg-zinc-800 rounded-full flex-row overflow-hidden">
-                  <View
-                    className="h-full bg-yellow-500 rounded-full"
-                    style={{
-                      width: `${getProgress(
-                        currentDay.macros.carbs.current,
-                        currentDay.macros.carbs.goal
-                      )}%`,
-                    }}
-                  />
-                </View>
-              </View>
+          {/* Meal Summary Section (lifted above the fold) */}
+          <View className="mb-5">
+            <Text className="text-xs font-semibold text-zinc-400 uppercase tracking-widest mb-2.5">
+              Meals Logged
+            </Text>
+            <View className="bg-zinc-900 rounded-[28px] overflow-hidden border border-zinc-800">
+              {currentDay.meals.map((meal, idx) => {
+                const lowerType = meal.type.toLowerCase();
+                let dotColor = "bg-purple-400";
+                if (lowerType === "breakfast") dotColor = "bg-orange-400";
+                if (lowerType === "lunch") dotColor = "bg-yellow-400";
+                if (lowerType === "dinner") dotColor = "bg-blue-400";
 
-              {/* Fat */}
-              <View>
-                <View className="flex-row justify-between items-end mb-2">
-                  <Text className="font-bold text-white">Fat</Text>
-                  <Text className="text-sm text-zinc-400 font-medium tabular-nums">
-                    <Text className="text-white">
-                      {currentDay.macros.fat.current}g
-                    </Text>{" "}
-                    / {currentDay.macros.fat.goal}g
+                return (
+                  <Pressable
+                    key={idx}
+                    onPress={() => onOpenMealDetail?.(meal.id)}
+                    style={({ pressed }) => [
+                      { backgroundColor: pressed ? "#27272a" : "transparent" },
+                    ]}
+                    className={`w-full flex-row items-center justify-between px-5 py-4 ${
+                      idx < currentDay.meals.length - 1
+                        ? "border-b border-zinc-800"
+                        : ""
+                    }`}
+                  >
+                    <View className="flex-row items-center gap-3.5">
+                      <View className={`w-2.5 h-2.5 rounded-full ${dotColor}`} />
+                      <Text className="font-bold text-white text-base">
+                        {meal.type}
+                      </Text>
+                    </View>
+                    <View className="flex-row items-center gap-2.5">
+                      <Text style={TABULAR_NUMS} className="text-zinc-300 font-semibold text-sm">
+                        {meal.calories} cal
+                      </Text>
+                      <Feather name="chevron-right" size={18} color="#52525b" />
+                    </View>
+                  </Pressable>
+                );
+              })}
+              {currentDay.meals.length === 0 && (
+                <View className="p-5 items-center">
+                  <Text className="text-zinc-500 text-sm">
+                    No meals logged for this day.
                   </Text>
                 </View>
-                <View className="w-full h-2.5 bg-zinc-800 rounded-full flex-row overflow-hidden">
-                  <View
-                    className="h-full bg-blue-500 rounded-full"
-                    style={{
-                      width: `${getProgress(
-                        currentDay.macros.fat.current,
-                        currentDay.macros.fat.goal
-                      )}%`,
-                    }}
-                  />
-                </View>
-              </View>
+              )}
             </View>
           </View>
 
@@ -426,57 +468,6 @@ export function DayDetailView({
                 </View>
               </Animated.View>
             )}
-          </View>
-
-          {/* Meal Summary Section */}
-          <View className="mb-8">
-            <Text className="text-sm font-semibold text-zinc-500 uppercase tracking-widest mb-4">
-              Meals
-            </Text>
-            <View className="bg-zinc-900 rounded-[32px] overflow-hidden border border-zinc-800">
-              {currentDay.meals.map((meal, idx) => {
-                const lowerType = meal.type.toLowerCase();
-                let dotColor = "bg-purple-400";
-                if (lowerType === "breakfast") dotColor = "bg-orange-400";
-                if (lowerType === "lunch") dotColor = "bg-yellow-400";
-                if (lowerType === "dinner") dotColor = "bg-blue-400";
-
-                return (
-                  <Pressable
-                    key={idx}
-                    onPress={() => onOpenMealDetail?.(meal.id)}
-                    style={({ pressed }) => [
-                      { backgroundColor: pressed ? "#27272a" : "transparent" },
-                    ]}
-                    className={`w-full flex-row items-center justify-between p-5 ${
-                      idx < currentDay.meals.length - 1
-                        ? "border-b border-zinc-800"
-                        : ""
-                    }`}
-                  >
-                    <View className="flex-row items-center gap-4">
-                      <View className={`w-3 h-3 rounded-full ${dotColor}`} />
-                      <Text className="font-bold text-white text-lg">
-                        {meal.type}
-                      </Text>
-                    </View>
-                    <View className="flex-row items-center gap-3">
-                      <Text className="text-zinc-400 font-medium">
-                        {meal.calories} kcal
-                      </Text>
-                      <Feather name="chevron-right" size={20} color="#52525b" />
-                    </View>
-                  </Pressable>
-                );
-              })}
-              {currentDay.meals.length === 0 && (
-                <View className="p-6 items-center">
-                  <Text className="text-zinc-500">
-                    No meals logged for this day.
-                  </Text>
-                </View>
-              )}
-            </View>
           </View>
           </>
         )}

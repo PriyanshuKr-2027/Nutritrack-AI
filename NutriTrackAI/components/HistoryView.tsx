@@ -38,6 +38,7 @@ import {
   useFluidSheetDismiss,
 } from "../lib/motion";
 import { HistoryDaySkeleton } from "./SkeletonLoaders";
+import { StateView } from "./StateView";
 
 // Types
 export interface HistoryItem {
@@ -121,6 +122,7 @@ export function HistoryView({
     hasNextPage,
     isFetchingNextPage,
     isLoading,
+    isError,
     refetch,
     isRefetching,
   } = useInfiniteQuery({
@@ -305,6 +307,8 @@ export function HistoryView({
           </Text>
           <Pressable
             onPress={() => setShowFilterMenu(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Filter history"
             style={({ pressed }) => [
               { opacity: pressed ? 0.7 : 1 },
             ]}
@@ -342,6 +346,8 @@ export function HistoryView({
             {searchQuery.length > 0 && (
               <Pressable
                 onPress={() => setSearchQuery("")}
+                accessibilityRole="button"
+                accessibilityLabel="Clear search"
                 className="absolute right-3 items-center justify-center w-6 h-6 z-10"
               >
                 <Feather name="x" size={16} color="#71717a" />
@@ -413,41 +419,38 @@ export function HistoryView({
             <HistoryDaySkeleton />
             <HistoryDaySkeleton />
           </>
+        ) : isError && !hasHistory ? (
+          <View className="flex-1 items-center justify-center mt-16">
+            <StateView
+              icon="wifi-off"
+              tone="error"
+              title="Couldn't load your history"
+              description="Check your internet connection and tap Retry."
+              primaryLabel="Retry"
+              onPrimary={() => refetch()}
+            />
+          </View>
         ) : !hasHistory ? (
-          <View className="flex-1 items-center justify-center mt-20">
-            <View className="w-20 h-20 rounded-full bg-zinc-900 items-center justify-center mb-6">
-              <Feather name="calendar" size={32} color="#52525b" />
-            </View>
-            <Text className="text-xl font-bold text-white mb-2">
-              No meals found
-            </Text>
-            <Text className="text-zinc-500 text-center max-w-[250px] mb-8">
-              Try adjusting your filters or log a new meal.
-            </Text>
-            {(selectedMealType !== "All" ||
-              dateRange !== "All Time" ||
-              searchQuery) && (
-              <Pressable
-                onPress={() => {
-                  setSelectedMealType("All");
-                  setDateRange("All Time");
-                  setSearchQuery("");
-                  setShowCustomDatePicker(false);
-                }}
-                className="mb-6"
-              >
-                <Text className="text-green-500 font-bold">Clear Filters</Text>
-              </Pressable>
-            )}
-            <Pressable
-              onPress={() => (onLogMeal ? onLogMeal() : onBack())}
-              style={({ pressed }) => [
-                { transform: [{ scale: pressed ? 0.95 : 1 }] },
-              ]}
-              className="bg-green-500 py-3 px-8 rounded-full"
-            >
-              <Text className="text-black font-bold">Log a meal</Text>
-            </Pressable>
+          <View className="flex-1 items-center justify-center mt-16">
+            <StateView
+              icon="calendar"
+              tone="neutral"
+              title="No meals found"
+              description="Try clearing your filters or log a new meal."
+              primaryLabel="Log a meal"
+              onPrimary={() => (onLogMeal ? onLogMeal() : onBack())}
+              secondaryLabel={
+                selectedMealType !== "All" || dateRange !== "All Time" || searchQuery
+                  ? "Clear filters"
+                  : undefined
+              }
+              onSecondary={() => {
+                setSelectedMealType("All");
+                setDateRange("All Time");
+                setSearchQuery("");
+                setShowCustomDatePicker(false);
+              }}
+            />
           </View>
         ) : (
           <View className="flex-col gap-8">
@@ -462,8 +465,8 @@ export function HistoryView({
                     {day.date}
                   </Text>
                   <View className="bg-zinc-900/50 px-2 py-1 rounded-md border border-zinc-800/50 flex-row items-center gap-2">
-                    <Text style={TABULAR_NUMS} className="text-xs font-medium text-zinc-500">
-                      {day.totalCalories.toLocaleString()} kcal
+                    <Text style={TABULAR_NUMS} className="text-xs font-medium text-zinc-400">
+                      {day.totalCalories.toLocaleString()} cal
                     </Text>
                     <Feather name="chevron-right" size={12} color="#71717a" />
                   </View>
@@ -520,8 +523,8 @@ export function HistoryView({
                         >
                           {item.calories}
                         </Text>
-                        <Text className="text-[10px] font-bold text-zinc-500 uppercase tracking-wide mt-1">
-                          kcal
+                        <Text className="text-[10px] font-bold text-zinc-400 uppercase tracking-wide mt-1">
+                          cal
                         </Text>
                       </View>
 
@@ -529,6 +532,8 @@ export function HistoryView({
                       <Pressable
                         onPress={() => handleOptionsClick(item)}
                         hitSlop={15}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Options for ${item.name}`}
                         className="absolute top-2.5 right-2 p-1.5 rounded-full items-center justify-center z-10"
                       >
                         <Feather
@@ -581,6 +586,8 @@ export function HistoryView({
               </Text>
               <Pressable
                 onPress={() => setShowFilterMenu(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close filter menu"
                 className="w-8 h-8 bg-zinc-800 rounded-full items-center justify-center"
               >
                 <Feather name="x" size={16} color="#a1a1aa" />
@@ -711,7 +718,7 @@ export function HistoryView({
                     {selectedItem.name}
                   </Text>
                   <Text className="text-sm text-zinc-400">
-                    {selectedItem.mealType} • {selectedItem.calories} kcal
+                    {selectedItem.mealType} • {selectedItem.calories} cal
                   </Text>
                 </View>
               </View>

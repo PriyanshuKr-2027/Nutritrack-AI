@@ -15,6 +15,7 @@ import {
 } from "../lib/dateUtils";
 import { queryKeys } from "../lib/queryKeys";
 import { TABULAR_NUMS, hapticSelection } from "../lib/motion";
+import { StateView } from "./StateView";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
@@ -37,7 +38,7 @@ const METRIC_META: Record<
   MetricType,
   { label: string; unit: string; color: string; textClass: string; lineClass: string }
 > = {
-  calories: { label: "Calories", unit: "kcal", color: "#22c55e", textClass: "text-white", lineClass: "bg-white" },
+  calories: { label: "Calories", unit: "cal", color: "#22c55e", textClass: "text-white", lineClass: "bg-white" },
   protein: { label: "Protein", unit: "g", color: "#22d3ee", textClass: "text-cyan-400", lineClass: "bg-cyan-400" },
   carbs: { label: "Carbs", unit: "g", color: "#facc15", textClass: "text-yellow-400", lineClass: "bg-yellow-400" },
   fat: { label: "Fat", unit: "g", color: "#3b82f6", textClass: "text-blue-500", lineClass: "bg-blue-500" },
@@ -57,7 +58,7 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
 
   const numDays = selectedPeriod === "7days" ? 7 : 30;
 
-  const { data: trendData, isLoading, error } = useQuery({
+  const { data: trendData, isLoading, error, refetch } = useQuery({
     queryKey: queryKeys.trends(user?.id, numDays),
     enabled: !!user?.id,
     queryFn: async () => {
@@ -311,29 +312,29 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
             <ActivityIndicator size="large" color="#22c55e" />
           </View>
         ) : error ? (
-          <View className="bg-red-500/10 border border-red-500/30 rounded-2xl p-6 items-center mt-8">
-            <Text className="text-red-400 text-sm text-center">
-              Could not load your trends right now.
-            </Text>
+          <View className="mt-10">
+            <StateView
+              card
+              compact
+              icon="alert-circle"
+              tone="error"
+              title="Couldn't load your trends"
+              description="We couldn't fetch your history right now."
+              primaryLabel="Retry"
+              onPrimary={() => refetch()}
+            />
           </View>
         ) : !hasData ? (
-          <View className="flex-col items-center justify-center mt-12 py-12">
-            <View className="w-24 h-24 rounded-full bg-zinc-900 items-center justify-center mb-6 border-2 border-zinc-800">
-              <Feather name="trending-up" size={40} color="#52525b" />
-            </View>
-            <Text className="text-2xl font-bold text-white mb-3 text-center">
-              Keep logging to see trends
-            </Text>
-            <Text className="text-zinc-500 text-center mb-8 px-4 leading-relaxed">
-              No meals logged in the past {numDays} days yet. Log a meal to start tracking your progress.
-            </Text>
-            <Pressable
-              onPress={onLogMeal}
-              className="bg-green-500 rounded-full px-8 py-4 flex-row items-center justify-center gap-2"
-            >
-              <Feather name="plus" size={20} color="black" />
-              <Text className="text-black font-bold">Log Your First Meal</Text>
-            </Pressable>
+          <View className="mt-12">
+            <StateView
+              icon="trending-up"
+              tone="neutral"
+              title="Keep logging to see trends"
+              description={`No meals logged in the past ${numDays} days yet. Log a meal to start tracking your progress.`}
+              primaryLabel="Log Your First Meal"
+              primaryIcon="plus"
+              onPrimary={onLogMeal}
+            />
           </View>
         ) : (
           <Animated.View entering={FadeIn.duration(400)} className="w-full">

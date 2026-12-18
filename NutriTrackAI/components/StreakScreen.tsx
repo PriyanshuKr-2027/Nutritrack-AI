@@ -1,6 +1,7 @@
 import React from "react";
 import { View, Text, Pressable, StyleSheet } from "react-native";
 import { Feather } from "@expo/vector-icons";
+import { Flame } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
@@ -52,14 +53,20 @@ export function StreakScreen({
 
   const todayJsDay = new Date().getDay(); // 0=Sun..6=Sat
   const todayMonIndex = (todayJsDay + 6) % 7;
+  const isTodayLogged = weekLoggedFlags
+    ? Boolean(weekLoggedFlags[todayMonIndex])
+    : false;
+  const nextMilestone = currentStreak + 1;
 
   const getMotivationalMessage = (streak: number) => {
-    if (streak === 0) return "Start your streak today! 🚀";
-    if (streak < 3) return "Great start! Keep the momentum going 💪";
-    if (streak < 7) return "You're building a habit! Stay consistent 🎯";
-    if (streak < 14) return "One week strong! You're unstoppable 🚀";
-    if (streak < 30) return "Two weeks! You're a tracking champion 🏆";
-    return "Incredible! A full month of dedication 🌟";
+    if (!isTodayLogged) {
+      return `Log any meal today to hit ${nextMilestone} day${nextMilestone !== 1 ? "s" : ""}.`;
+    }
+    if (streak <= 1) return "Great start! Log again tomorrow to keep it going.";
+    if (streak < 7) return `You're building a habit! Come back tomorrow for ${nextMilestone} days.`;
+    if (streak < 14) return `One week strong! Log tomorrow to hit ${nextMilestone} days.`;
+    if (streak < 30) return `Two weeks strong! Log tomorrow to hit ${nextMilestone} days.`;
+    return `Incredible consistency! Tomorrow makes ${nextMilestone} days.`;
   };
 
   const achievements = ACHIEVEMENTS.map((a) => ({
@@ -86,6 +93,8 @@ export function StreakScreen({
             Haptics.selectionAsync();
             onClose();
           }}
+          accessibilityRole="button"
+          accessibilityLabel="Close streak"
           style={{ top: Math.max(insets.top, 16) + 4 }}
           className="absolute left-4 p-2 -ml-2 rounded-full"
         >
@@ -104,7 +113,7 @@ export function StreakScreen({
           entering={FadeIn.delay(100)}
           className="bg-orange-500/10 border-2 border-orange-500/40 rounded-3xl p-8 items-center"
         >
-          <Feather name="activity" size={48} color="#f97316" style={{ marginBottom: 16 }} />
+          <Flame size={48} color="#f97316" style={{ marginBottom: 16 }} />
 
           <Text style={[TABULAR_NUMS, { letterSpacing: -2 }]} className="text-7xl font-black text-white leading-none mb-2">{currentStreak}</Text>
           <Text className="text-xl text-orange-400 font-bold uppercase tracking-wider">

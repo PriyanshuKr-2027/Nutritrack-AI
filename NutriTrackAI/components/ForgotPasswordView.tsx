@@ -141,6 +141,8 @@ export function ForgotPasswordView({
             <View className="flex-row items-center gap-3 mb-6">
               <Pressable
                 onPress={onBack}
+                accessibilityRole="button"
+                accessibilityLabel="Go back"
                 style={({ pressed }) => [{ opacity: pressed ? 0.7 : 1 }]}
                 className="w-10 h-10 rounded-full bg-zinc-800 items-center justify-center"
               >

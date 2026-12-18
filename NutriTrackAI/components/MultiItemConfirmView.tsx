@@ -9,8 +9,8 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import Animated, { FadeIn, FadeOut, Layout } from 'react-native-reanimated';
-import Slider from '@react-native-community/slider';
 import { ImageWithFallback } from './ImageWithFallback';
+import { StateView } from './StateView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TABULAR_NUMS, hapticSelection, hapticLight } from '../lib/motion';
 import type { FoodItem } from '../lib/nutritionLookup';
@@ -154,12 +154,12 @@ export function MultiItemConfirmView({
                 className={`flex-row justify-between ${idx < cacheMatch.items.length - 1 ? 'mb-2' : ''}`}
               >
                 <Text className="text-zinc-300 text-base">{item.quantity}x {item.name}</Text>
-                <Text style={TABULAR_NUMS} className="text-zinc-500">{item.calories} kcal</Text>
+                <Text style={TABULAR_NUMS} className="text-zinc-400">{item.calories} cal</Text>
               </View>
             ))}
             <View className="border-t border-zinc-800 mt-2 pt-2 flex-row justify-between">
               <Text className="text-white font-bold">Total</Text>
-              <Text style={TABULAR_NUMS} className="text-green-400 font-bold">{cachedCalories} kcal</Text>
+              <Text style={TABULAR_NUMS} className="text-green-400 font-bold">{cachedCalories} cal</Text>
             </View>
           </View>
 
@@ -188,13 +188,15 @@ export function MultiItemConfirmView({
       >
         <Pressable
           onPress={onBack}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
           style={({ pressed }) => [{ transform: [{ scale: pressed ? 0.9 : 1 }] }]}
           className="w-10 h-10 rounded-full bg-zinc-900 items-center justify-center"
         >
           <Feather name="arrow-left" size={20} color="white" />
         </Pressable>
-        <Text className="text-sm font-semibold tracking-wide text-zinc-400 uppercase">
-          Review Your Meal
+        <Text className="text-base font-semibold text-white">
+          Your Meal
         </Text>
         <View className="w-10" />
       </View>
@@ -231,7 +233,7 @@ export function MultiItemConfirmView({
             </View>
             <View className="items-end">
               <Text className="text-xs text-green-400 font-medium uppercase tracking-wider">
-                kcal
+                cal
               </Text>
               <Text className="text-xs text-green-400/80 mt-1">
                 {items.length} item{items.length !== 1 ? 's' : ''}
@@ -249,9 +251,24 @@ export function MultiItemConfirmView({
 
         {/* Food Items List */}
         <View className="mb-6">
-          <Text className="text-base font-semibold text-zinc-400 uppercase tracking-wider mb-4">
-            Detected Foods
+          <Text className="text-sm font-semibold text-zinc-400 mb-3">
+            Dishes on your plate
           </Text>
+
+          {items.length === 0 && (
+            <StateView
+              card
+              dashed
+              compact
+              icon="inbox"
+              tone="neutral"
+              title="No dishes on your plate"
+              description="Add at least one food to save this meal."
+              primaryLabel="Add food"
+              primaryIcon="plus"
+              onPrimary={onAddItem}
+            />
+          )}
 
           {items.map((item) => {
             const mode = itemModes[item.id] ?? 'serving';
@@ -305,25 +322,15 @@ export function MultiItemConfirmView({
                     />
                   </View>
                   <View className="flex-1 pr-20">
-                    <View className="flex-row items-center gap-2 flex-wrap mb-1">
-                      <Text className="font-semibold text-base text-white">{item.name}</Text>
-                      {item.food_source === 'ai_generated' && (
-                        <View className="bg-amber-500/15 border border-amber-500/40 rounded-full px-2 py-0.5 flex-row items-center gap-1">
-                          <Feather name="cpu" size={10} color="#f59e0b" />
-                          <Text className="text-[10px] font-medium text-amber-400">
-                            AI-estimated
-                          </Text>
-                        </View>
-                      )}
-                    </View>
+                    <Text className="font-semibold text-base text-white mb-0.5">{item.name}</Text>
                     <Text className="text-xs text-zinc-400">
                       {item.unit} • {totalGrams}g total
                     </Text>
                   </View>
                 </View>
 
-                {/* Unit Toggle Pill */}
-                <View className="flex-row items-center justify-between mb-3">
+                {/* Unit Toggle Pill + Inline Stepper & Calories */}
+                <View className="flex-row items-center justify-between gap-2">
                   <View className="flex-row bg-zinc-950 rounded-full p-1 border border-zinc-800">
                     <Pressable
                       onPress={() => mode !== 'serving' && toggleItemMode(item)}
@@ -343,68 +350,57 @@ export function MultiItemConfirmView({
                     </Pressable>
                   </View>
 
-                  {mode === 'serving' && (
-                    <View className="flex-row items-center gap-2">
-                      <Pressable
-                        onPress={() => handleQuantityChange(item.id, item.quantity - 0.5)}
-                        disabled={item.quantity <= 0.5}
-                        className="w-8 h-8 rounded-full bg-zinc-800 border border-zinc-700 items-center justify-center"
-                      >
-                        <Feather name="minus" size={14} color={item.quantity <= 0.5 ? '#52525b' : 'white'} />
-                      </Pressable>
-                      <Text style={TABULAR_NUMS} className="text-base font-bold text-green-400 min-w-[34px] text-center">
-                        {item.quantity}
+                  {mode === 'serving' ? (
+                    <View className="flex-row items-center gap-3">
+                      <View className="flex-row items-center gap-2">
+                        <Pressable
+                          onPress={() => handleQuantityChange(item.id, item.quantity - 0.5)}
+                          disabled={item.quantity <= 0.5}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Decrease ${item.name} quantity`}
+                          accessibilityState={{ disabled: item.quantity <= 0.5 }}
+                          className="w-8 h-8 rounded-full bg-zinc-800 border border-zinc-700 items-center justify-center"
+                        >
+                          <Feather name="minus" size={14} color={item.quantity <= 0.5 ? '#52525b' : 'white'} />
+                        </Pressable>
+                        <Text style={TABULAR_NUMS} className="text-base font-bold text-green-400 min-w-[30px] text-center">
+                          {item.quantity}
+                        </Text>
+                        <Pressable
+                          onPress={() => handleQuantityChange(item.id, item.quantity + 0.5)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Increase ${item.name} quantity`}
+                          className="w-8 h-8 rounded-full bg-zinc-800 border border-zinc-700 items-center justify-center"
+                        >
+                          <Feather name="plus" size={14} color="white" />
+                        </Pressable>
+                      </View>
+                      <Text style={TABULAR_NUMS} className="text-sm font-bold text-white min-w-[60px] text-right">
+                        {item.calories} cal
                       </Text>
-                      <Pressable
-                        onPress={() => handleQuantityChange(item.id, item.quantity + 0.5)}
-                        className="w-8 h-8 rounded-full bg-zinc-800 border border-zinc-700 items-center justify-center"
-                      >
-                        <Feather name="plus" size={14} color="white" />
-                      </Pressable>
                     </View>
+                  ) : (
+                    <Text style={TABULAR_NUMS} className="text-sm font-bold text-white">
+                      {item.calories} cal
+                    </Text>
                   )}
                 </View>
 
-                {/* Serving Slider OR Direct Gram Input */}
-                {mode === 'serving' ? (
-                  <View className="mb-2">
-                    <Slider
-                      style={{ width: '100%', height: 38 }}
-                      minimumValue={0.5}
-                      maximumValue={10}
-                      step={0.5}
-                      value={Math.min(10, Math.max(0.5, item.quantity))}
-                      onValueChange={(val) => handleQuantityChange(item.id, val)}
-                      minimumTrackTintColor="#22c55e"
-                      maximumTrackTintColor="#27272a"
-                      thumbTintColor="#22c55e"
-                    />
-                  </View>
-                ) : (
-                  <View className="mb-3 flex-row items-center gap-3">
+                {/* Direct Gram Input (when switched to Grams mode) */}
+                {mode === 'grams' && (
+                  <View className="mt-3 flex-row items-center gap-3">
                     <TextInput
                       value={gramInputs[item.id] ?? String(totalGrams)}
                       onChangeText={(txt) => handleGramChange(item.id, txt)}
                       keyboardType="decimal-pad"
                       placeholder="100"
                       placeholderTextColor="#52525b"
-                      className="flex-1 bg-zinc-950 border border-zinc-700 rounded-2xl px-4 py-2.5 text-white font-bold text-base"
+                      className="flex-1 bg-zinc-950 border border-zinc-700 rounded-2xl px-4 py-2 text-white font-bold text-base"
                       style={TABULAR_NUMS}
                     />
                     <Text className="text-sm text-zinc-400 font-medium">grams</Text>
                   </View>
                 )}
-
-                {/* Calories Display */}
-                <View className="flex-row items-center justify-between pt-3 border-t border-zinc-800">
-                  <Text className="text-xs text-zinc-500 uppercase tracking-wider">Calories</Text>
-                  <View className="flex-row items-baseline gap-1">
-                    <Text style={TABULAR_NUMS} className="text-xl font-bold text-white">
-                      {item.calories}
-                    </Text>
-                    <Text className="text-sm text-zinc-500">kcal</Text>
-                  </View>
-                </View>
               </Animated.View>
             );
           })}
@@ -454,7 +450,7 @@ export function MultiItemConfirmView({
               items.length === 0 ? 'text-zinc-600' : 'text-black'
             }`}
           >
-            Confirm Meal ({totalCalories} kcal)
+            Confirm Meal ({totalCalories} cal)
           </Text>
         </Pressable>
       </View>

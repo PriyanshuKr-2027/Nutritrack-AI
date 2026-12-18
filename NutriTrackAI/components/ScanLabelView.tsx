@@ -15,6 +15,7 @@ import { lookupBarcode, isValidBarcode } from "../lib/barcodeScanner";
 import { parseNutritionLabel } from "../lib/ocrParser";
 import { useNetInfo } from "../lib/useNetInfo";
 import { ErrorModal } from "./ErrorModal";
+import { StateView } from "./StateView";
 import type { LabelData, OcrLineBox } from "../lib/types";
 
 // Load native ML Kit OCR lazily so web bundles don't crash on import.
@@ -35,9 +36,47 @@ interface ScanLabelViewProps {
     source: "openfoodfacts" | "ocr",
     uri?: string
   ) => void;
+  onSearchFallback?: () => void;
 }
 
-export function ScanLabelView({ onClose, onComplete }: ScanLabelViewProps) {
+export function ScanLabelView({ onClose, onComplete, onSearchFallback }: ScanLabelViewProps) {
+  const insets = useSafeAreaInsets();
+  if (Platform.OS === "web") {
+    return (
+      <View className="flex-1 bg-black">
+        <View
+          className="px-4 pb-3 flex-row items-center justify-between"
+          style={{ paddingTop: Math.max(insets.top, 16) }}
+        >
+          <Pressable
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel="Close scanner"
+            className="w-10 h-10 rounded-full bg-zinc-900 items-center justify-center"
+          >
+            <Feather name="x" size={20} color="white" />
+          </Pressable>
+          <Text className="text-base font-bold text-white">Packaged Food</Text>
+          <View className="w-10" />
+        </View>
+        <View className="flex-1 items-center justify-center px-6">
+          <StateView
+            card
+            icon="globe"
+            tone="neutral"
+            title="Scanner isn't available on web"
+            description="Use the mobile app to scan barcodes and labels, or search manually."
+            primaryLabel="Search foods"
+            onPrimary={onSearchFallback ?? onClose}
+          />
+        </View>
+      </View>
+    );
+  }
+  return <NativeScanLabelView onClose={onClose} onComplete={onComplete} />;
+}
+
+function NativeScanLabelView({ onClose, onComplete }: Omit<ScanLabelViewProps, "onSearchFallback">) {
   const [permission, requestPermission] = useCameraPermissions();
   const [flashOn, setFlashOn] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -192,6 +231,8 @@ export function ScanLabelView({ onClose, onComplete }: ScanLabelViewProps) {
         <View className="flex-row justify-between items-center p-4">
           <Pressable
             onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel="Close scanner"
             style={({ pressed }) => [{ transform: [{ scale: pressed ? 0.9 : 1 }] }]}
             className="w-10 h-10 rounded-full bg-black/60 items-center justify-center"
           >
@@ -200,6 +241,9 @@ export function ScanLabelView({ onClose, onComplete }: ScanLabelViewProps) {
 
           <Pressable
             onPress={() => setFlashOn(!flashOn)}
+            accessibilityRole="button"
+            accessibilityLabel={flashOn ? "Turn flash off" : "Turn flash on"}
+            accessibilityState={{ selected: flashOn }}
             style={({ pressed }) => [{ transform: [{ scale: pressed ? 0.9 : 1 }] }]}
             className="w-10 h-10 rounded-full bg-black/60 items-center justify-center"
           >
@@ -216,7 +260,7 @@ export function ScanLabelView({ onClose, onComplete }: ScanLabelViewProps) {
             <Text className="text-white text-base font-medium text-center">
               {isConnected
                 ? "Point at barcode or nutrition label"
-                : "Offline • Tap Scan Label for on-device OCR"}
+                : "Offline • Scan table or barcode"}
             </Text>
           </View>
         </View>
@@ -241,7 +285,7 @@ export function ScanLabelView({ onClose, onComplete }: ScanLabelViewProps) {
           </View>
 
           <Text className="mt-6 text-white text-sm font-medium text-center max-w-[240px]">
-            Align the label clearly inside the frame and tap scan to read text
+            Line up the nutrition table &amp; tap Scan
           </Text>
         </View>
 

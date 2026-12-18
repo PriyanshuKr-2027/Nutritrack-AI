@@ -1,5 +1,5 @@
 // components/VoiceRecordView.tsx
-// Real voice recording flow: idle → recording (expo-av) → processing (Whisper) → complete
+// Real voice recording flow: idle → recording (expo-audio) → processing (food-voice Edge Function) → complete
 // onComplete receives the full FoodItem[] + transcript + meal_type for MultiItemConfirmView.
 
 import React, { useState, useEffect, useRef } from "react";
@@ -39,7 +39,15 @@ interface VoiceRecordViewProps {
   onClose: () => void;
   /** Called after user taps "Continue" on the complete screen. */
   onComplete: (foods: FoodItem[], mealType: string, transcript: string) => void;
+  /** Optional fallback to manual search from the error screen. */
+  onManualFallback?: () => void;
 }
+
+const VOICE_EXAMPLES = [
+  "Dal chawal khaya",
+  "2 roti & paneer",
+  "1 cup masala chai",
+];
 
 type RecordingState = "idle" | "recording" | "processing" | "complete" | "error";
 
@@ -86,12 +94,13 @@ const ProcessingSpinner = () => {
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
-export function VoiceRecordView({ onClose, onComplete }: VoiceRecordViewProps) {
+export function VoiceRecordView({ onClose, onComplete, onManualFallback }: VoiceRecordViewProps) {
   const [state, setState] = useState<RecordingState>("idle");
   const [transcript, setTranscript] = useState("");
   const [detectedFoods, setDetectedFoods] = useState<FoodItem[]>([]);
   const [detectedMealType, setDetectedMealType] = useState("snack");
   const [errorMsg, setErrorMsg] = useState("");
+  const [selectedExample, setSelectedExample] = useState<string | null>(null);
   const [recordingTime, setRecordingTime] = useState(0);
   const [showPermissionModal, setShowPermissionModal] = useState(false);
 
@@ -238,6 +247,8 @@ export function VoiceRecordView({ onClose, onComplete }: VoiceRecordViewProps) {
       >
         <Pressable
           onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Close voice log"
           style={({ pressed }) => [{ transform: [{ scale: pressed ? 0.9 : 1 }] }]}
           className="w-10 h-10 rounded-full bg-zinc-800/80 items-center justify-center"
         >
@@ -259,11 +270,17 @@ export function VoiceRecordView({ onClose, onComplete }: VoiceRecordViewProps) {
           >
             <View className="mb-8 items-center">
               <Text className="text-2xl font-bold text-white mb-2">Voice Log</Text>
-              <Text className="text-zinc-400">Tap the mic to describe your meal</Text>
+              <Text className="text-zinc-400 text-center">
+                {selectedExample
+                  ? `Tap mic and say: "${selectedExample}"`
+                  : "Just say what you ate in English or Hindi"}
+              </Text>
             </View>
 
             <Pressable
               onPress={handleStartRecording}
+              accessibilityRole="button"
+              accessibilityLabel="Start recording meal"
               style={({ pressed }) => [{
                 transform: [{ scale: pressed ? 0.95 : 1 }],
                 shadowColor: "#22c55e",
@@ -277,9 +294,38 @@ export function VoiceRecordView({ onClose, onComplete }: VoiceRecordViewProps) {
               <Feather name="mic" size={40} color="black" />
             </Pressable>
 
-            <Text className="text-xs text-zinc-600 mt-8 max-w-[220px] text-center">
-              Try: "dal chawal khaya" or "aaj 2 roti aur sabzi thi"
+            <Text className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mt-8 mb-3">
+              Tap an example to try
             </Text>
+            <View className="flex-row flex-wrap justify-center gap-2 max-w-[300px]">
+              {VOICE_EXAMPLES.map((example) => {
+                const isSelected = selectedExample === example;
+                return (
+                  <Pressable
+                    key={example}
+                    onPress={() => {
+                      hapticLight();
+                      setSelectedExample(isSelected ? null : example);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected }}
+                    className={`px-3.5 py-2 rounded-full border ${
+                      isSelected
+                        ? "bg-green-500/15 border-green-500/60"
+                        : "bg-zinc-900 border-zinc-800"
+                    }`}
+                  >
+                    <Text
+                      className={`text-xs font-medium ${
+                        isSelected ? "text-green-400" : "text-zinc-300"
+                      }`}
+                    >
+                      &quot;{example}&quot;
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           </Animated.View>
         )}
 
@@ -303,11 +349,13 @@ export function VoiceRecordView({ onClose, onComplete }: VoiceRecordViewProps) {
               <Animated.Text style={pulseStyle} className="text-zinc-400">
                 Listening...
               </Animated.Text>
-              <Text className="text-zinc-600 text-xs mt-1">Auto-stops at 0:15</Text>
+              <Text className="text-zinc-400 text-xs mt-1">Auto-stops at 0:15</Text>
             </View>
 
             <Pressable
               onPress={handleStopRecording}
+              accessibilityRole="button"
+              accessibilityLabel="Stop recording"
               style={({ pressed }) => [{
                 transform: [{ scale: pressed ? 0.95 : 1 }],
                 shadowColor: "#ef4444",
@@ -333,9 +381,8 @@ export function VoiceRecordView({ onClose, onComplete }: VoiceRecordViewProps) {
             className="items-center absolute"
           >
             <ProcessingSpinner />
-            <Text className="text-xl font-semibold text-white mb-2">Processing...</Text>
-            <Text className="text-sm text-zinc-500">Transcribing via Whisper</Text>
-            <Text className="text-xs text-zinc-600 mt-1">Looking up nutrition data</Text>
+            <Text className="text-xl font-semibold text-white mb-2">Understanding your meal...</Text>
+            <Text className="text-sm text-zinc-400">Checking portions &amp; nutrition</Text>
           </Animated.View>
         )}
 
@@ -354,10 +401,22 @@ export function VoiceRecordView({ onClose, onComplete }: VoiceRecordViewProps) {
             <Text className="text-zinc-400 text-sm text-center mb-8">{errorMsg}</Text>
             <Pressable
               onPress={handleRetry}
-              className="w-full py-4 bg-zinc-800 rounded-2xl items-center"
+              accessibilityRole="button"
+              accessibilityLabel="Try recording again"
+              className="w-full py-4 bg-green-500 rounded-full items-center"
             >
-              <Text className="text-white font-semibold">Try Again</Text>
+              <Text className="text-black font-bold">Try again</Text>
             </Pressable>
+            {onManualFallback && (
+              <Pressable
+                onPress={onManualFallback}
+                accessibilityRole="button"
+                accessibilityLabel="Search manually"
+                className="mt-4 py-2 px-4"
+              >
+                <Text className="text-green-400 font-semibold text-sm">Search manually</Text>
+              </Pressable>
+            )}
           </Animated.View>
         )}
 
@@ -399,7 +458,7 @@ export function VoiceRecordView({ onClose, onComplete }: VoiceRecordViewProps) {
                 {detectedFoods.map((f, i) => (
                   <View key={f.id} className={`flex-row justify-between items-center ${i < detectedFoods.length - 1 ? "mb-2" : ""}`}>
                     <Text className="text-white text-sm flex-1" numberOfLines={1}>{f.name}</Text>
-                    <Text className="text-green-400 text-sm font-bold ml-2">{f.calories} kcal</Text>
+                    <Text className="text-green-400 text-sm font-bold ml-2">{f.calories} cal</Text>
                   </View>
                 ))}
               </View>

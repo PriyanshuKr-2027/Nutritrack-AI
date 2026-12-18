@@ -29,7 +29,7 @@ export function MealItem({ title, sub, time, cal, img }: MealItemProps) {
       </View>
       <View className="flex-col items-end">
         <Text className="text-white font-bold">{cal}</Text>
-        <Text className="text-[10px] text-zinc-500 font-bold uppercase">Kcal</Text>
+        <Text className="text-[10px] text-zinc-400 font-bold uppercase">Cal</Text>
       </View>
     </View>
   );

@@ -57,7 +57,7 @@ function TabItem({
 
   const animatedTextStyle = useAnimatedStyle(() => {
     return {
-      opacity: interpolate(activeAnim.value, [0, 1], [0.65, 1]),
+      opacity: interpolate(activeAnim.value, [0, 1], [0.75, 1]),
     };
   });
 
@@ -104,13 +104,13 @@ function TabItem({
         <Feather
           name={tab.icon as any}
           size={24}
-          color={isActive ? "#22c55e" : "#52525b"}
+          color={isActive ? "#22c55e" : "#8b8b94"}
         />
       </Animated.View>
 
       <Animated.Text
         className={`text-[10px] relative z-10 ${
-          isActive ? "font-semibold text-green-500" : "font-medium text-zinc-600"
+          isActive ? "font-semibold text-green-500" : "font-medium text-zinc-400"
         }`}
         style={animatedTextStyle}
       >

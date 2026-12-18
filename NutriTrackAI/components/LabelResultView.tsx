@@ -11,6 +11,7 @@ import {
 import { Feather } from "@expo/vector-icons";
 import { ImageWithFallback } from "./ImageWithFallback";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { TABULAR_NUMS } from "../lib/motion";
 import type { LabelData, MealType } from "../lib/types";
 
 export type { LabelData };
@@ -37,6 +38,9 @@ export function LabelResultView({
 }: LabelResultViewProps) {
   const [servings, setServings] = useState(1);
   const [isSaving, setIsSaving] = useState(false);
+  const [showDetailsEditor, setShowDetailsEditor] = useState(
+    !(parseFloat(initialData.calories) > 0),
+  );
   const [editedData, setEditedData] = useState<LabelData>({
     ...initialData,
     productName: initialData.productName ?? "",
@@ -82,6 +86,8 @@ export function LabelResultView({
       >
         <Pressable
           onPress={onBack}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
           style={({ pressed }) => [
             { transform: [{ scale: pressed ? 0.9 : 1 }] },
           ]}
@@ -89,8 +95,8 @@ export function LabelResultView({
         >
           <Feather name="arrow-left" size={20} color="white" />
         </Pressable>
-        <Text className="text-sm font-semibold tracking-wide text-zinc-400 uppercase">
-          Nutrition Label
+        <Text className="text-base font-semibold text-white">
+          Packaged Food
         </Text>
         <View className="w-10" />
       </View>
@@ -103,11 +109,8 @@ export function LabelResultView({
       >
         {/* Captured Label Preview */}
         {capturedImage && (
-          <View className="mt-6 mb-6">
-            <Text className="text-xs text-zinc-500 uppercase tracking-wider font-medium mb-3">
-              Scanned Label
-            </Text>
-            <View className="w-full h-56 rounded-3xl overflow-hidden border-2 border-zinc-800 bg-zinc-900">
+          <View className="mt-4 mb-4">
+            <View className="w-full h-40 rounded-3xl overflow-hidden border border-zinc-800 bg-zinc-900">
               <ImageWithFallback
                 source={{ uri: capturedImage }}
                 style={{ width: "100%", height: "100%", resizeMode: "contain" }}
@@ -116,57 +119,134 @@ export function LabelResultView({
           </View>
         )}
 
-        {/* Servings Counter */}
-        <View className="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 mb-6 mt-4">
-          <View className="items-start mb-4">
-            <Text className="text-xs text-zinc-500 uppercase tracking-wider font-medium mb-1">
-              Number of Servings
-            </Text>
-            <Text className="text-sm text-zinc-400">
-              {editedData.servingSize || "Per serving"}
-            </Text>
+        {/* Combined Live Nutrition Summary + Servings Counter */}
+        <View className="bg-zinc-900 border border-zinc-800 rounded-3xl p-5 mb-4 mt-4">
+          <View className="flex-row items-start justify-between mb-4">
+            <View className="flex-1 pr-3">
+              <Text className="text-lg font-bold text-white" numberOfLines={1}>
+                {editedData.productName?.trim() || "Packaged Food"}
+              </Text>
+              <Text className="text-xs text-zinc-400 mt-0.5">
+                {editedData.servingSize || "1 serving"}
+              </Text>
+            </View>
+            <View className="items-end">
+              <Text style={TABULAR_NUMS} className="text-2xl font-bold text-green-400">
+                {Math.round(parseFloat(calculateTotal(editedData.calories)))} cal
+              </Text>
+              <Text className="text-[11px] text-zinc-500">Total</Text>
+            </View>
           </View>
 
-          <View className="flex-row items-center justify-between gap-4 h-16 bg-zinc-950/50 rounded-2xl px-2">
+          <View className="flex-row justify-between gap-2 mb-4">
+            <View className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl py-2 items-center">
+              <Text style={TABULAR_NUMS} className="text-xs font-semibold text-cyan-400">
+                P {calculateTotal(editedData.protein)}g
+              </Text>
+            </View>
+            <View className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl py-2 items-center">
+              <Text style={TABULAR_NUMS} className="text-xs font-semibold text-yellow-400">
+                C {calculateTotal(editedData.carbs)}g
+              </Text>
+            </View>
+            <View className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl py-2 items-center">
+              <Text style={TABULAR_NUMS} className="text-xs font-semibold text-blue-400">
+                F {calculateTotal(editedData.fat)}g
+              </Text>
+            </View>
+            <View className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl py-2 items-center">
+              <Text style={TABULAR_NUMS} className="text-xs font-semibold text-emerald-400">
+                S {calculateTotal(editedData.sugar)}g
+              </Text>
+            </View>
+          </View>
+
+          <View className="flex-row items-center justify-between gap-4 h-14 bg-zinc-950/60 border border-zinc-800 rounded-2xl px-2">
             <Pressable
               onPress={decrementServings}
+              accessibilityRole="button"
+              accessibilityLabel="Decrease servings"
               style={({ pressed }) => [
                 { transform: [{ scale: pressed ? 0.95 : 1 }] },
               ]}
-              className="w-12 h-12 items-center justify-center rounded-xl bg-zinc-800"
+              className="w-10 h-10 items-center justify-center rounded-xl bg-zinc-800"
             >
-              <Feather name="minus" size={20} color="#d4d4d8" />
+              <Feather name="minus" size={18} color="#d4d4d8" />
             </Pressable>
 
-            <Text className="text-3xl font-semibold w-16 text-center text-white tabular-nums">
-              {servings}
+            <Text style={TABULAR_NUMS} className="text-lg font-semibold text-center text-white">
+              {servings} {servings === 1 ? "serving" : "servings"}
             </Text>
 
             <Pressable
               onPress={incrementServings}
+              accessibilityRole="button"
+              accessibilityLabel="Increase servings"
               style={({ pressed }) => [
                 {
                   transform: [{ scale: pressed ? 0.95 : 1 }],
                   shadowColor: "#22c55e",
                   shadowOffset: { width: 0, height: 0 },
                   shadowOpacity: 0.4,
-                  shadowRadius: 15,
-                  elevation: 8,
+                  shadowRadius: 12,
+                  elevation: 6,
                 },
               ]}
-              className="w-12 h-12 items-center justify-center rounded-xl bg-green-500"
+              className="w-10 h-10 items-center justify-center rounded-xl bg-green-500"
             >
-              <Feather name="plus" size={20} color="black" />
+              <Feather name="plus" size={18} color="black" />
             </Pressable>
           </View>
         </View>
 
-        {/* Extracted Values - Editable */}
-        <View className="mb-6">
-          <Text className="text-sm font-semibold text-zinc-400 uppercase tracking-wider mb-4">
-            Nutrition Facts
+        {/* Meal Type Selector */}
+        <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 mb-4">
+          <Text className="text-xs text-zinc-400 font-medium mb-2.5">
+            Add to meal
           </Text>
+          <View className="flex-row gap-2">
+            {MEAL_TYPE_OPTIONS.map((opt) => {
+              const active = (editedData.mealType ?? "snack") === opt.id;
+              return (
+                <Pressable
+                  key={opt.id}
+                  onPress={() => handleFieldChange("mealType", opt.id)}
+                  className={`flex-1 py-2 rounded-full border items-center ${
+                    active
+                      ? "bg-green-500/20 border-green-500"
+                      : "bg-zinc-950 border-zinc-800"
+                  }`}
+                >
+                  <Text
+                    className={`text-xs font-medium ${
+                      active ? "text-green-400" : "text-zinc-400"
+                    }`}
+                  >
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
 
+        {/* Expandable Details Editor */}
+        <Pressable
+          onPress={() => setShowDetailsEditor((v) => !v)}
+          className="bg-zinc-900/70 border border-zinc-800 rounded-2xl px-4 py-3.5 flex-row items-center justify-between mb-4"
+        >
+          <Text className="text-sm font-medium text-zinc-300">
+            Adjust calories or pack details
+          </Text>
+          <Feather
+            name={showDetailsEditor ? "chevron-up" : "chevron-down"}
+            size={18}
+            color="#a1a1aa"
+          />
+        </Pressable>
+
+        {showDetailsEditor && (
+        <View className="mb-6">
           {/* Product Name */}
           <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 mb-3">
             <Text className="text-xs text-zinc-500 uppercase tracking-wider font-medium mb-2">
@@ -175,41 +255,10 @@ export function LabelResultView({
             <TextInput
               value={editedData.productName ?? ""}
               onChangeText={(val) => handleFieldChange("productName", val)}
-              placeholder="e.g., Greek Yogurt"
+              placeholder="e.g., Masala Oats"
               placeholderTextColor="#52525b"
               className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-3 text-white"
             />
-          </View>
-
-          {/* Meal Type Selector */}
-          <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 mb-3">
-            <Text className="text-xs text-zinc-500 uppercase tracking-wider font-medium mb-2">
-              Meal Type
-            </Text>
-            <View className="flex-row gap-2 flex-wrap">
-              {MEAL_TYPE_OPTIONS.map((opt) => {
-                const active = (editedData.mealType ?? "snack") === opt.id;
-                return (
-                  <Pressable
-                    key={opt.id}
-                    onPress={() => handleFieldChange("mealType", opt.id)}
-                    className={`px-3 py-2 rounded-full border ${
-                      active
-                        ? "bg-green-500/20 border-green-500"
-                        : "bg-zinc-950 border-zinc-800"
-                    }`}
-                  >
-                    <Text
-                      className={`text-xs font-medium ${
-                        active ? "text-green-400" : "text-zinc-400"
-                      }`}
-                    >
-                      {opt.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
           </View>
 
           {/* Serving Size */}
@@ -229,11 +278,11 @@ export function LabelResultView({
           {/* Calories */}
           <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 mb-3">
             <View className="flex-row items-center justify-between mb-2">
-              <Text className="text-xs text-zinc-500 uppercase tracking-wider font-medium">
+              <Text className="text-xs text-zinc-400 uppercase tracking-wider font-medium">
                 Calories
               </Text>
               <Text className="text-sm text-green-400 font-bold">
-                {calculateTotal(editedData.calories)} kcal total
+                {calculateTotal(editedData.calories)} cal total
               </Text>
             </View>
             <TextInput
@@ -346,6 +395,7 @@ export function LabelResultView({
             />
           </View>
         </View>
+        )}
       </ScrollView>
 
       {/* Footer Action */}
@@ -376,7 +426,9 @@ export function LabelResultView({
           className="w-full bg-green-500 py-4 rounded-full items-center justify-center"
         >
           <Text className="text-black text-lg font-bold">
-            {isSaving ? "Saving..." : "Add to Meal"}
+            {isSaving
+              ? "Saving..."
+              : `Add ${MEAL_TYPE_OPTIONS.find((m) => m.id === (editedData.mealType ?? "snack"))?.label ?? "Meal"} (${Math.round(parseFloat(calculateTotal(editedData.calories)))} cal)`}
           </Text>
         </Pressable>
       </View>
