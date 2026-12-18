@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NutriTrack AI — Privacy Policy</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #09090b; color: #e4e4e7; margin: 0; padding: 32px 20px; line-height: 1.65; }
+    main { max-width: 720px; margin: 0 auto; background: #18181b; border: 1px solid #27272a; border-radius: 16px; padding: 32px; }
+    h1 { color: #ffffff; margin-top: 0; font-size: 1.8rem; }
+    h2 { color: #4ade80; font-size: 1.15rem; margin-top: 28px; }
+    a { color: #4ade80; }
+    ul { padding-left: 20px; }
+    .muted { color: #a1a1aa; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>NutriTrack AI Privacy Policy</h1>
+    <p class="muted">Last updated: December 18, 2026</p>
+
+    <p>NutriTrack AI helps you log meals and track calories, macros, and dietary fiber for personal fitness informational purposes.</p>
+
+    <h2>1. Information You Provide</h2>
+    <ul>
+      <li><strong>Account information:</strong> Email address and profile metrics you enter (name, age, gender, height, weight, activity level, and nutrition goals).</li>
+      <li><strong>Food &amp; nutrition logs:</strong> Meals, custom foods, favorite foods, and scanned nutrition labels saved to your account in Supabase Postgres with Row Level Security.</li>
+    </ul>
+
+    <h2>2. Camera, Photos, Microphone &amp; AI Processing</h2>
+    <ul>
+      <li><strong>Meal photos:</strong> Photos taken or uploaded for meal recognition are resized on-device and sent over HTTPS to our Supabase Edge Function (<code>food-detect</code>), which forwards the image to vision models (Groq / OpenRouter) solely to identify food items. Photos are not stored permanently on our servers or sold.</li>
+      <li><strong>Nutrition labels &amp; barcodes:</strong> Packaged label scans run on-device OCR (`rn-mlkit-ocr`) and read public barcode nutrition data from Open Food Facts.</li>
+      <li><strong>Voice logging:</strong> Short audio clips (up to 15 seconds) are transcribed via HTTPS through <code>food-detect</code> to extract meal items and discarded immediately after transcription.</li>
+    </ul>
+
+    <h2>3. Data Sharing</h2>
+    <p>We do not sell your personal information or show third-party advertising. Infrastructure providers (Supabase for authentication/database, Groq and OpenRouter for meal detection, and Open Food Facts for public product barcodes) process requests only to deliver app functionality.</p>
+
+    <h2>4. Data Export &amp; Account Deletion</h2>
+    <ul>
+      <li><strong>Export:</strong> Inside the app, open <em>Profile &rarr; Privacy &amp; Security &rarr; Export My Data (JSON)</em>.</li>
+      <li><strong>Delete Account:</strong> Open <em>Profile &rarr; Privacy &amp; Security &rarr; Delete My Account</em>, or see the <a href="./delete-account.html">Account Deletion instructions</a>. Deleting your account removes your authentication record, profile, meals, meal items, label data, custom foods, and favorites.</li>
+    </ul>
+
+    <h2>5. Contact</h2>
+    <p>For privacy questions or deletion help, open an issue in the <a href="https://github.com/PriyanshuKr-2027/Nutritrack-AI/issues">NutriTrack AI GitHub repository</a>.</p>
+  </main>
+</body>
+</html>

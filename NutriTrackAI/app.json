@@ -60,7 +60,8 @@
         {
           "photosPermission": "Allow NutriTrack AI to access your photos to log meals from your gallery."
         }
-      ]
+      ],
+      "expo-notifications"
     ]
   }
 }

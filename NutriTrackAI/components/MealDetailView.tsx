@@ -20,13 +20,11 @@ import Animated, {
 import { GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ImageWithFallback } from "./ImageWithFallback";
+import { getFoodCategoryUri } from "../lib/foodVisuals";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase, useSession } from "../lib/supabase";
 import { invalidateMealQueries, queryKeys } from "../lib/queryKeys";
 import { TABULAR_NUMS, useFluidSheetDismiss } from "../lib/motion";
-
-// Removed unused mock MealDetailData
-const DEFAULT_IMAGE = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&q=80";
 
 interface MealDetailViewProps {
   mealId: string;
@@ -183,7 +181,8 @@ export function MealDetailView({
               <View className="w-40 h-40 rounded-full overflow-hidden border-2 border-zinc-800 bg-zinc-900 justify-center items-center shadow-lg shadow-white/5">
                 <View className="absolute inset-0 rounded-full border border-white/10 z-10" />
                 <ImageWithFallback
-                  source={{ uri: DEFAULT_IMAGE }}
+                  source={{ uri: getFoodCategoryUri(itemsList[0]?.food_name || mealData?.meal_type || '') }}
+                  foodName={itemsList[0]?.food_name || mealData?.meal_type || ''}
                   className="w-full h-full"
                   style={{ resizeMode: "cover" }}
                 />

@@ -1,26 +1,32 @@
-import React, { useState } from "react";
-import { View, Image, ImageProps } from "react-native";
-import { Feather } from "@expo/vector-icons";
+import React, { useState } from 'react';
+import { Image, ImageProps } from 'react-native';
+import { CATEGORY_URI_PREFIX } from '../lib/foodVisuals';
+import { FoodCategoryBadge } from './FoodCategoryBadge';
 
-export function ImageWithFallback(props: ImageProps) {
+export interface ImageWithFallbackProps extends ImageProps {
+  foodName?: string;
+}
+
+export function ImageWithFallback(props: ImageWithFallbackProps) {
   const [didError, setDidError] = useState(false);
-  const { source, style, className, ...rest } = props;
+  const { source, style, className, foodName, ...rest } = props;
 
+  const uri =
+    source && typeof source === 'object' && !Array.isArray(source) && 'uri' in source
+      ? source.uri
+      : undefined;
+
+  const isCategoryUri = typeof uri === 'string' && uri.startsWith(CATEGORY_URI_PREFIX);
   const missingUri =
-    source &&
-    typeof source === "object" &&
-    !Array.isArray(source) &&
-    "uri" in source &&
-    !source.uri;
+    source && typeof source === 'object' && !Array.isArray(source) && 'uri' in source && !uri;
 
-  if (didError || missingUri) {
+  if (didError || missingUri || isCategoryUri) {
     return (
-      <View
-        className={`bg-zinc-900 items-center justify-center ${className ?? ""}`}
-        style={style}
-      >
-        <Feather name="image" size={24} color="#52525b" />
-      </View>
+      <FoodCategoryBadge
+        name={foodName || uri || ''}
+        className={className}
+        style={style as any}
+      />
     );
   }
 

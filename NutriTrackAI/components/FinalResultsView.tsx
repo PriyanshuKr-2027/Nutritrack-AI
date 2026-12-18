@@ -3,9 +3,7 @@ import { View, Text, Pressable, ScrollView, Platform, StyleSheet } from "react-n
 import { Feather } from "@expo/vector-icons";
 import { ImageWithFallback } from "./ImageWithFallback";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
-// Replace figma import with a placeholder URI or require
-const foodImg = "https://images.unsplash.com/photo-1601050690597-df0568f70950?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3Nzg4Nzd8MHwxfHNlYXJjaHwxfHxzYW1vc2F8ZW58MHx8fHwxNzcwMTQ2NjMxfDA&ixlib=rb-4.1.0&q=80&w=1080";
+import { getFoodCategoryUri } from "../lib/foodVisuals";
 
 export interface MacroData {
   label: string;
@@ -37,7 +35,7 @@ const MOCK_RESULT: FinalResultData = {
   name: "Samosa",
   mealType: "Snack",
   timestamp: "Today, 4:30 PM",
-  image: foodImg,
+  image: getFoodCategoryUri("Samosa"),
   calories: 550,
   macros: {
     protein: { label: "Protein", value: 10, unit: "g", color: "bg-green-500" },
@@ -122,7 +120,8 @@ export function FinalResultsView({
           <View className="w-48 h-48 rounded-full overflow-hidden border border-zinc-800 bg-zinc-900 relative items-center justify-center shadow-lg shadow-white/10">
             <View className="absolute inset-0 rounded-full border border-white/5 z-10" />
             <ImageWithFallback
-              source={{ uri: data.image }}
+              source={{ uri: data.image || getFoodCategoryUri(data.name) }}
+              foodName={data.name}
               className="w-full h-full"
               style={{ resizeMode: "cover" }}
             />

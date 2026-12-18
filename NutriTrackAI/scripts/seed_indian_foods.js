@@ -103,6 +103,8 @@ async function main() {
   let invalidCount = 0;
   for (const item of rawItems) {
     if (isValidItem(item)) {
+      const sw = Number(item.serving_weight_g);
+      const su = typeof item.serving_unit === 'string' ? item.serving_unit.trim() : '';
       validItems.push({
         food_code: item.food_code ? String(item.food_code).trim() : null,
         name: item.name.trim(),
@@ -112,6 +114,8 @@ async function main() {
         carbs_per_100g: Math.round(Number(item.carbs_per_100g) * 10) / 10,
         fat_per_100g: Math.round(Number(item.fat_per_100g) * 10) / 10,
         fiber_per_100g: Math.round(Number(item.fiber_per_100g ?? 0) * 10) / 10,
+        serving_unit: su || null,
+        serving_weight_g: su && Number.isFinite(sw) && sw >= 5 && sw <= 750 ? Math.round(sw * 10) / 10 : null,
         source_ref: item.source_ref || 'ifct_2017',
         verified: true,
       });
@@ -154,6 +158,7 @@ async function main() {
     if (matched) {
       toUpdate.push({
         id: matched.id,
+        name: matched.name,
         food_code: item.food_code,
         local_names: mergeAliases(matched.local_names, item.local_names),
         calories_per_100g: item.calories_per_100g,
@@ -161,6 +166,8 @@ async function main() {
         carbs_per_100g: item.carbs_per_100g,
         fat_per_100g: item.fat_per_100g,
         fiber_per_100g: item.fiber_per_100g,
+        serving_unit: item.serving_unit,
+        serving_weight_g: item.serving_weight_g,
         source_ref: item.source_ref,
         verified: true,
       });
@@ -176,16 +183,18 @@ async function main() {
   }
 
   let updated = 0;
-  for (const u of toUpdate) {
-    const { id, ...fields } = u;
-    const { error } = await supabase.from('ifct_foods').update(fields).eq('id', id);
+  for (let i = 0; i < toUpdate.length; i += BATCH_SIZE) {
+    const batch = toUpdate.slice(i, i + BATCH_SIZE);
+    const { error } = await supabase
+      .from('ifct_foods')
+      .upsert(batch, { onConflict: 'id' });
     if (error) {
-      console.error(`Update failed (${id}): ${error.message}`);
+      console.error(`Update batch ${i}-${i + batch.length} failed: ${error.message}`);
       process.exit(1);
     }
-    updated++;
+    updated += batch.length;
+    console.log(`Updated ${updated}/${toUpdate.length} matched rows...`);
   }
-  console.log(`Updated ${updated} matched rows.`);
 
   let inserted = 0;
   for (let i = 0; i < toInsert.length; i += BATCH_SIZE) {

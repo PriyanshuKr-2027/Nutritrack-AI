@@ -15,7 +15,7 @@ export function MealItem({ title, sub, time, cal, img }: MealItemProps) {
     <View className="flex-row items-center justify-between p-4 bg-zinc-900/50 rounded-2xl border border-zinc-800/50 mb-3">
       <View className="flex-row items-center gap-4">
         <View className="w-14 h-14 rounded-xl overflow-hidden bg-zinc-800 shrink-0">
-          <ImageWithFallback source={{ uri: img }} style={styles.image} />
+          <ImageWithFallback source={{ uri: img }} foodName={title} style={styles.image} />
         </View>
         <View>
           <Text className="font-bold text-white text-sm">{title}</Text>

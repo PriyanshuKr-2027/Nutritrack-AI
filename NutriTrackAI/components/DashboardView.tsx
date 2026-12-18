@@ -23,6 +23,8 @@ import {
 } from "../lib/dateUtils";
 import { queryKeys } from "../lib/queryKeys";
 import { FLUID_SPRING, PRESS_SPRING, TABULAR_NUMS, hapticLight } from "../lib/motion";
+import { getFoodCategoryUri } from "../lib/foodVisuals";
+import { fetchYesterdayMeals, type YesterdayMealGroup } from "../lib/favorites";
 import { CircularProgress } from "./CircularProgress";
 import { MealItem } from "./MealItem";
 import { StreakScreen } from "./StreakScreen";
@@ -38,6 +40,9 @@ interface DashboardViewProps {
   onOpenHistory?: () => void;
   onOpenVoice?: () => void;
   onOpenProfile?: () => void;
+  onCopyYesterdayMeal?: (meal: YesterdayMealGroup) => void;
+  pendingOfflineCount?: number;
+  onSyncPending?: () => void;
 }
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
@@ -51,6 +56,9 @@ export function DashboardView({
   onOpenHistory,
   onOpenVoice,
   onOpenProfile,
+  onCopyYesterdayMeal,
+  pendingOfflineCount = 0,
+  onSyncPending,
 }: DashboardViewProps) {
   const { user } = useSession();
   const insets = useSafeAreaInsets();
@@ -90,7 +98,7 @@ export function DashboardView({
 
       if (mealsError) throw mealsError;
 
-      let consumed = { cal: 0, p: 0, c: 0, f: 0 };
+      let consumed = { cal: 0, p: 0, c: 0, f: 0, fib: 0 };
       let recentMeals: any[] = [];
 
       if (meals && meals.length > 0) {
@@ -109,9 +117,10 @@ export function DashboardView({
               acc.p += Math.round(curr.protein_g || 0);
               acc.c += Math.round(curr.carbs_g || 0);
               acc.f += Math.round(curr.fat_g || 0);
+              acc.fib += Math.round(curr.fiber_g || 0);
               return acc;
             },
-            { cal: 0, p: 0, c: 0, f: 0 }
+            { cal: 0, p: 0, c: 0, f: 0, fib: 0 }
           );
 
           recentMeals = items.map((item) => {
@@ -129,7 +138,7 @@ export function DashboardView({
               sub: mealTypeLabel,
               time: timeStr,
               cal: Math.round(item.calories || 0),
-              img: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&q=80",
+              img: getFoodCategoryUri(item.food_name),
             };
           }).reverse();
         }
@@ -152,8 +161,13 @@ export function DashboardView({
   });
 
   const goals = data?.goals || { cal: 2000, p: 150, c: 200, f: 65 };
-  const consumed = data?.consumed || { cal: 0, p: 0, c: 0, f: 0 };
+  const consumed = data?.consumed || { cal: 0, p: 0, c: 0, f: 0, fib: 0 };
   const recentMeals = data?.recentMeals || [];
+  const { data: yesterdayMeals = [] } = useQuery({
+    queryKey: queryKeys.yesterdayMeals(user?.id),
+    enabled: !!user?.id && !!onCopyYesterdayMeal,
+    queryFn: () => fetchYesterdayMeals(user!.id),
+  });
   const streak = data?.streak || {
     currentStreak: 0,
     longestStreak: 0,
@@ -228,6 +242,26 @@ export function DashboardView({
         </View>
 
         <View className="px-6 flex-1">
+          {(!isConnected || pendingOfflineCount > 0) && (
+            <View className="mb-4 bg-amber-500/10 border border-amber-500/30 rounded-2xl px-4 py-3 flex-row items-center justify-between">
+              <View className="flex-row items-center gap-2.5 flex-1 pr-3">
+                <Feather name={isConnected ? "upload-cloud" : "wifi-off"} size={16} color="#fbbf24" />
+                <Text className="text-xs text-amber-300 font-medium flex-1">
+                  {pendingOfflineCount > 0
+                    ? `${pendingOfflineCount} meal${pendingOfflineCount > 1 ? "s" : ""} queued offline`
+                    : "Offline mode — meals will queue locally"}
+                </Text>
+              </View>
+              {isConnected && pendingOfflineCount > 0 && onSyncPending && (
+                <Pressable
+                  onPress={onSyncPending}
+                  className="bg-amber-400 px-3 py-1 rounded-full"
+                >
+                  <Text className="text-black text-xs font-bold">Sync</Text>
+                </Pressable>
+              )}
+            </View>
+          )}
           {isLoading ? (
             <>
               <DashboardStatSkeleton />
@@ -300,7 +334,7 @@ export function DashboardView({
               </View>
 
               {/* Fat */}
-              <View>
+              <View className="mb-4">
                 <View className="flex-row justify-between mb-2">
                   <Text className="text-sm text-zinc-300 font-medium">Fat</Text>
                   <View className="flex-row">
@@ -309,14 +343,62 @@ export function DashboardView({
                   </View>
                 </View>
                 <View className="h-2 w-full bg-zinc-800 rounded-full overflow-hidden">
-                  <View 
-                    style={{ width: `${Math.min(100, (consumed.f / Math.max(1, goals.f)) * 100)}%` }} 
-                    className="h-full bg-blue-500 rounded-full" 
+                  <View
+                    style={{ width: `${Math.min(100, (consumed.f / Math.max(1, goals.f)) * 100)}%` }}
+                    className="h-full bg-blue-500 rounded-full"
+                  />
+                </View>
+              </View>
+
+              {/* Fiber */}
+              <View>
+                <View className="flex-row justify-between mb-2">
+                  <Text className="text-sm text-zinc-300 font-medium">Fiber</Text>
+                  <View className="flex-row">
+                    <Text className="text-sm text-white font-bold">{Math.round(consumed.fib || 0)}g</Text>
+                    <Text className="text-sm text-zinc-600"> / 30g</Text>
+                  </View>
+                </View>
+                <View className="h-2 w-full bg-zinc-800 rounded-full overflow-hidden">
+                  <View
+                    style={{ width: `${Math.min(100, ((consumed.fib || 0) / 30) * 100)}%` }}
+                    className="h-full bg-emerald-400 rounded-full"
                   />
                 </View>
               </View>
             </View>
           </View>
+
+          {/* Repeat Yesterday Quick Chips */}
+          {onCopyYesterdayMeal && yesterdayMeals.length > 0 && (
+            <View className="mb-6">
+              <Text className="text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-2.5">
+                Copy Yesterday
+              </Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View className="flex-row gap-2.5">
+                  {yesterdayMeals.map((ym) => (
+                    <Pressable
+                      key={ym.mealId}
+                      onPress={() => {
+                        hapticLight();
+                        onCopyYesterdayMeal(ym);
+                      }}
+                      className="bg-zinc-900 border border-zinc-800 rounded-2xl px-3.5 py-2.5 flex-row items-center gap-2"
+                    >
+                      <Feather name="copy" size={13} color="#4ade80" />
+                      <Text className="text-xs font-semibold text-white capitalize">
+                        {ym.mealType}
+                      </Text>
+                      <Text style={TABULAR_NUMS} className="text-xs text-zinc-400">
+                        {ym.totalCalories} kcal
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </ScrollView>
+            </View>
+          )}
 
           {/* Meals Section */}
           <View>

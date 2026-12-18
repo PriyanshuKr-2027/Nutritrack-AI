@@ -2,6 +2,7 @@
 // Client-side nutrition lookup + FoodItem builder for MultiItemConfirmView.
 
 import { supabase } from './supabase';
+import { getFoodCategoryUri } from './foodVisuals';
 
 // ─── DetectedFoodItem ─────────────────────────────────────────────────────────
 
@@ -15,6 +16,8 @@ export interface DetectedFoodItem {
   carbs_per_100g: number;
   fat_per_100g: number;
   fiber_per_100g?: number;
+  serving_unit?: string | null;
+  serving_weight_g?: number | null;
   source: 'ifct' | 'usda' | 'ai_generated' | 'openfoodfacts';
   confidence: number;
 }
@@ -170,9 +173,11 @@ export interface FoodItem {
   calories: number;        // Math.round((defaultWeight * quantity / 100) * calories_per_100g)
   caloriesPerUnit: number; // cals at quantity=1
   unit: string;
+  servingUnit?: string;    // e.g. "katori", "bowl", "glass", "piece", "g"
   protein_per_100g: number;
   carbs_per_100g: number;
   fat_per_100g: number;
+  fiber_per_100g?: number;
   calories_per_100g: number;
   defaultWeight: number;   // g per 1 unit
   food_source: 'ifct' | 'usda' | 'ai_generated' | 'openfoodfacts' | 'custom';
@@ -184,25 +189,10 @@ export function createUniqueFoodId(prefix: string): string {
   return `${prefix}_${Date.now()}_${idCounter}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
-// ─── Food category → thumbnail mapping ───────────────────────────────────────
-
-const FOOD_IMAGES: Record<string, string> = {
-  dal:     'https://images.unsplash.com/photo-1546833999-b9f581a1996d?w=200',
-  rice:    'https://images.unsplash.com/photo-1536304993881-ff6e9eefa2a6?w=200',
-  roti:    'https://images.unsplash.com/photo-1565557623262-b51c2513a641?w=200',
-  biryani: 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=200',
-  samosa:  'https://images.unsplash.com/photo-1601050690597-df0568f70950?w=200',
-  dosa:    'https://images.unsplash.com/photo-1589301760014-d929f3979dbc?w=200',
-};
-const DEFAULT_FOOD_IMAGE =
-  'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=200';
+// ─── Food category → local badge URI helper ──────────────────────────────────
 
 export function getFoodImage(name: string): string {
-  const lower = (name || '').toLowerCase();
-  for (const [key, url] of Object.entries(FOOD_IMAGES)) {
-    if (new RegExp(`\\b${key}\\b`, 'i').test(lower)) return url;
-  }
-  return DEFAULT_FOOD_IMAGE;
+  return getFoodCategoryUri(name);
 }
 
 // ─── Build FoodItem from DetectedFoodItem ─────────────────────────────────────
@@ -211,26 +201,44 @@ export function buildFoodItemFromDetected(
   detected: DetectedFoodItem,
   _index = 0,
 ): FoodItem {
-  const { quantity, unitWeightG } = parsePortionHint(
+  const parsed = parsePortionHint(
     detected.name,
     detected.portion,
     detected.quantity,
   );
+  const hasExplicitWeight = /\d+(?:\.\d+)?\s*(?:g|gm|gms|grams?|ml)\b/i.test(detected.portion || '');
+  const dbWeight =
+    typeof detected.serving_weight_g === 'number' &&
+    Number.isFinite(detected.serving_weight_g) &&
+    detected.serving_weight_g > 0
+      ? detected.serving_weight_g
+      : null;
+  const dbUnit =
+    typeof detected.serving_unit === 'string' && detected.serving_unit.trim()
+      ? detected.serving_unit.trim()
+      : null;
+
+  const unitWeightG = !hasExplicitWeight && dbWeight ? dbWeight : parsed.unitWeightG;
+  const servingUnit = dbUnit || (parsed.quantity >= 1 && /roti|idli|samosa|piece/i.test(detected.name) ? 'piece' : 'g');
   const calPer100 = Number(detected.calories_per_100g) || 0;
   const caloriesPerUnit = Math.round((unitWeightG / 100) * calPer100);
-  const totalCalories = Math.round(((unitWeightG * quantity) / 100) * calPer100);
+  const totalCalories = Math.round(((unitWeightG * parsed.quantity) / 100) * calPer100);
 
   return {
     id: createUniqueFoodId('detected'),
     name: detected.name,
     image: getFoodImage(detected.name),
-    quantity,
+    quantity: parsed.quantity,
     calories: totalCalories,
     caloriesPerUnit,
-    unit: detected.portion || `${unitWeightG}g`,
+    unit:
+      detected.portion ||
+      (dbUnit && dbUnit !== 'g' ? `1 ${dbUnit} (${unitWeightG}g)` : `${unitWeightG}g`),
+    servingUnit,
     protein_per_100g: Number(detected.protein_per_100g) || 0,
     carbs_per_100g: Number(detected.carbs_per_100g) || 0,
     fat_per_100g: Number(detected.fat_per_100g) || 0,
+    fiber_per_100g: Number(detected.fiber_per_100g) || 0,
     calories_per_100g: calPer100,
     defaultWeight: unitWeightG,
     food_source: detected.source,
@@ -254,8 +262,16 @@ export async function lookupNutrition(names: string[]): Promise<FoodItem[]> {
       }
 
       if (data && data.length > 0) {
-        const food = data[0];
-        const defaultWeight = getPortionDefault(name);
+        const food = data[0] as any;
+        const dbWeight =
+          food.serving_weight_g && Number(food.serving_weight_g) > 0
+            ? Number(food.serving_weight_g)
+            : null;
+        const dbUnit =
+          typeof food.serving_unit === 'string' && food.serving_unit.trim() && food.serving_unit !== 'g'
+            ? food.serving_unit.trim()
+            : null;
+        const defaultWeight = dbWeight ?? getPortionDefault(name);
         const calPer100 = Number(food.calories_per_100g) || 0;
         const caloriesPerUnit = Math.round((defaultWeight / 100) * calPer100);
 
@@ -266,10 +282,12 @@ export async function lookupNutrition(names: string[]): Promise<FoodItem[]> {
           quantity: 1,
           calories: caloriesPerUnit,
           caloriesPerUnit,
-          unit: `${defaultWeight}g`,
+          unit: dbUnit ? `1 ${dbUnit} (${defaultWeight}g)` : `${defaultWeight}g`,
+          servingUnit: dbUnit || 'g',
           protein_per_100g: Number(food.protein_per_100g) || 0,
           carbs_per_100g: Number(food.carbs_per_100g) || 0,
           fat_per_100g: Number(food.fat_per_100g) || 0,
+          fiber_per_100g: Number(food.fiber_per_100g) || 0,
           calories_per_100g: calPer100,
           defaultWeight,
           food_source: (food.source as FoodItem['food_source']) || 'custom',

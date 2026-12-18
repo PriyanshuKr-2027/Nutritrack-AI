@@ -24,6 +24,7 @@ const VISION_ATTEMPT_TIMEOUT_MS = 4500;
 const TEXT_ATTEMPT_TIMEOUT_MS = 4000;
 const OFF_TIMEOUT_MS = 3000;
 const MAX_VISION_ATTEMPTS = 3;
+const USER_DAILY_DETECT_LIMIT = 60;
 
 const ALLOWED_MEAL_TYPES = new Set(["breakfast", "lunch", "dinner", "snack"]);
 
@@ -182,8 +183,44 @@ interface FoodItemWithNutrition {
   carbs_per_100g: number;
   fat_per_100g: number;
   fiber_per_100g?: number;
+  serving_unit?: string | null;
+  serving_weight_g?: number | null;
   source: "ifct" | "usda" | "ai_generated" | "openfoodfacts";
   confidence: number;
+}
+
+const FILLER_ADJECTIVE_RE =
+  /\b(?:fresh|freshly|hot|warm|cold|chilled|icy|spicy|mild|crispy|crunchy|soft|fluffy|homemade|home-cooked|home cooked|homestyle|home-style|traditional|authentic|classic|indian|steamed|garnished|tasty|delicious|healthy|rich|creamy|thick|thin)\b/gi;
+const CONTAINER_PREFIX_RE =
+  /^(?:a|an|one|half|bowl|plate|cup|katori|glass|piece|pieces|serving|servings)\s+(?:of\s+)?/i;
+
+function normalizeLookupCandidates(rawName: string): string[] {
+  const candidates: string[] = [];
+  const seen = new Set<string>();
+  const add = (val: string) => {
+    const cleaned = val.replace(/\s+/g, " ").trim();
+    const key = cleaned.toLowerCase();
+    if (cleaned.length >= 2 && !seen.has(key)) {
+      seen.add(key);
+      candidates.push(cleaned);
+    }
+  };
+
+  add(rawName);
+  const withoutParens = rawName.replace(/\([^)]*\)/g, " ");
+  add(withoutParens);
+
+  const strippedAdj = withoutParens
+    .replace(FILLER_ADJECTIVE_RE, " ")
+    .replace(CONTAINER_PREFIX_RE, "")
+    .replace(/[,/]+/g, " ");
+  add(strippedAdj);
+
+  const words = strippedAdj.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  if (words.length >= 3) {
+    add(words.slice(-2).join(" "));
+  }
+  return candidates;
 }
 
 function getTodayUtc(): string {
@@ -515,24 +552,33 @@ async function lookupNutritionWithAutoAdd(
     typeof foodItem.quantity === "number" && Number.isFinite(foodItem.quantity) && foodItem.quantity > 0
       ? foodItem.quantity
       : 1;
-  const portionLabel =
-    foodItem.portion?.trim() ||
+  const rawPortion = foodItem.portion?.trim() || "";
+  const defaultPortionLabel =
+    rawPortion ||
     (foodItem.size ? `${qty} ${foodItem.size}` : `${qty} serving${qty !== 1 ? "s" : ""}`);
 
   console.log(`[Lookup] Checking DB for: ${cleanName}`);
 
-  // Exact + high-threshold trigram resolver (IFCT -> USDA -> ai_generated)
-  const { data: searchResults, error: rpcError } = await supabaseAdmin.rpc(
-    "resolve_food_nutrition",
-    { p_name: cleanName },
-  );
+  // Exact + adjective-stripped trigram resolver (IFCT -> USDA -> ai_generated)
+  let existing: any = null;
+  for (const candidate of normalizeLookupCandidates(cleanName)) {
+    const { data: searchResults, error: rpcError } = await supabaseAdmin.rpc(
+      "resolve_food_nutrition",
+      { p_name: candidate },
+    );
 
-  if (rpcError) {
-    console.warn(`[Lookup] resolve_food_nutrition RPC error for ${cleanName}:`, rpcError.message);
+    if (rpcError) {
+      console.warn(`[Lookup] resolve_food_nutrition RPC error for ${candidate}:`, rpcError.message);
+      continue;
+    }
+
+    if (searchResults && searchResults.length > 0) {
+      existing = searchResults[0];
+      break;
+    }
   }
 
-  if (searchResults && searchResults.length > 0) {
-    const existing = searchResults[0];
+  if (existing) {
     if (existing.source === "ai_generated" || existing.source === "openfoodfacts") {
       try {
         await supabaseAdmin.rpc("increment_food_usage", { p_food_id: existing.id });
@@ -540,9 +586,26 @@ async function lookupNutritionWithAutoAdd(
         console.warn("[Lookup] increment_food_usage failed:", e);
       }
     }
+    const dbServingUnit =
+      typeof existing.serving_unit === "string" && existing.serving_unit.trim() && existing.serving_unit !== "g"
+        ? existing.serving_unit.trim()
+        : null;
+    const dbServingWeight =
+      existing.serving_weight_g != null && Number(existing.serving_weight_g) > 0 && Number(existing.serving_weight_g) !== 100
+        ? Number(existing.serving_weight_g)
+        : existing.serving_weight_g != null && dbServingUnit
+        ? Number(existing.serving_weight_g)
+        : null;
+
+    const resolvedPortion =
+      rawPortion ||
+      (dbServingUnit && dbServingWeight
+        ? `${qty} ${dbServingUnit} (${Math.round(dbServingWeight * qty)}g)`
+        : defaultPortionLabel);
+
     return {
       name: cleanName,
-      portion: portionLabel,
+      portion: resolvedPortion,
       quantity: qty,
       size: foodItem.size ?? null,
       calories_per_100g: clampNum(existing.calories_per_100g, 0, 1000, 0),
@@ -550,6 +613,8 @@ async function lookupNutritionWithAutoAdd(
       carbs_per_100g: clampNum(existing.carbs_per_100g, 0, 100, 0),
       fat_per_100g: clampNum(existing.fat_per_100g, 0, 100, 0),
       fiber_per_100g: clampNum(existing.fiber_per_100g, 0, 100, 0),
+      serving_unit: dbServingUnit,
+      serving_weight_g: dbServingWeight,
       source: existing.source,
       confidence: existing.source === "ai_generated" ? 0.85 : 0.99,
     };
@@ -595,7 +660,7 @@ async function lookupNutritionWithAutoAdd(
 
   return {
     name: cleanName,
-    portion: portionLabel,
+    portion: defaultPortionLabel,
     quantity: qty,
     size: foodItem.size ?? null,
     calories_per_100g: clampNum(chosen.calories_per_100g, 0, 1000, 0),
@@ -603,6 +668,8 @@ async function lookupNutritionWithAutoAdd(
     carbs_per_100g: clampNum(chosen.carbs_per_100g, 0, 100, 0),
     fat_per_100g: clampNum(chosen.fat_per_100g, 0, 100, 0),
     fiber_per_100g: clampNum(chosen.fiber_per_100g, 0, 100, 0),
+    serving_unit: null,
+    serving_weight_g: null,
     source: chosen.source,
     confidence: chosen.confidence ?? 0.85,
   };
@@ -779,6 +846,14 @@ serve(async (req) => {
         return jsonResponse({ error: "Image payload too large" }, 413);
       }
 
+      const { data: allowed, error: quotaErr } = await supabaseAdmin.rpc(
+        "check_and_increment_user_api_usage",
+        { p_user_id: user.id, p_date: getTodayUtc(), p_daily_limit: USER_DAILY_DETECT_LIMIT },
+      );
+      if (!quotaErr && allowed === false) {
+        return jsonResponse({ tier: "manual", reason: "user_daily_limit_reached" }, 200);
+      }
+
       console.log(`Starting Vision process for user: ${user.id}`);
       const visionResult = await runVisionWithFailover(imageBase64, supabaseAdmin);
 
@@ -820,6 +895,20 @@ serve(async (req) => {
       }
       if (audioBase64.length > MAX_AUDIO_BASE64_LENGTH) {
         return jsonResponse({ error: "Audio payload too large" }, 413);
+      }
+
+      const { data: allowed, error: quotaErr } = await supabaseAdmin.rpc(
+        "check_and_increment_user_api_usage",
+        { p_user_id: user.id, p_date: getTodayUtc(), p_daily_limit: USER_DAILY_DETECT_LIMIT },
+      );
+      if (!quotaErr && allowed === false) {
+        return jsonResponse(
+          {
+            error: "Daily AI scan limit reached. Search manually to log foods.",
+            code: "user_daily_limit_reached",
+          },
+          429,
+        );
       }
 
       const { mimeType: safeMime, ext } = normalizeAudioMime(mimeType);

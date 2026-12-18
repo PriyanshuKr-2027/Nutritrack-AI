@@ -158,6 +158,33 @@ def main() -> None:
             rejected[f"validation_gate:{src}"] += 1
             continue
 
+        serv_unit_raw = str(r[idx["servings_unit"]] or "").strip() if "servings_unit" in idx else ""
+        serv_kcal_v = r[idx["unit_serving_energy_kcal"]] if "unit_serving_energy_kcal" in idx else None
+        serv_p_v = r[idx["unit_serving_protein_g"]] if "unit_serving_protein_g" in idx else None
+        serv_c_v = r[idx["unit_serving_carb_g"]] if "unit_serving_carb_g" in idx else None
+        serv_f_v = r[idx["unit_serving_fat_g"]] if "unit_serving_fat_g" in idx else None
+
+        serving_unit = re.sub(r"\s+", " ", serv_unit_raw).strip() if serv_unit_raw else None
+        serving_weight_g = None
+        if serving_unit:
+            derived_w = None
+            if serv_kcal_v is not None and kcal > 1.0 and float(serv_kcal_v) > 0:
+                derived_w = (float(serv_kcal_v) / kcal) * 100.0
+            elif (
+                serv_p_v is not None
+                and serv_c_v is not None
+                and serv_f_v is not None
+                and (p + c + f) > 1.0
+            ):
+                unit_macro_sum = float(serv_p_v) + float(serv_c_v) + float(serv_f_v)
+                if unit_macro_sum > 0:
+                    derived_w = (unit_macro_sum / (p + c + f)) * 100.0
+
+            if derived_w is not None and math.isfinite(derived_w) and 5.0 <= derived_w <= 750.0:
+                serving_weight_g = round(derived_w, 1)
+            else:
+                serving_unit = None
+
         source_ref, prio = ALLOWED_SOURCES[src]
 
         if src == "ifct2017" and code in ifct_meta:
@@ -184,6 +211,8 @@ def main() -> None:
             "carbs_per_100g": round(c, 1),
             "fat_per_100g": round(f, 1),
             "fiber_per_100g": round(fib, 1),
+            "serving_unit": serving_unit,
+            "serving_weight_g": serving_weight_g,
             "source_ref": source_ref,
             "verified": True,
             "_prio": prio,

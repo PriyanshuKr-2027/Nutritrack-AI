@@ -4,7 +4,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export const PRIVACY_POLICY_URL =
-  process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL || 'https://nutritrack-ai.app/privacy';
+  process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL ||
+  'https://priyanshukr-2027.github.io/Nutritrack-AI/privacy.html';
 
 export const MEDICAL_DISCLAIMER = `NutriTrack AI is for informational and fitness tracking purposes only.
 

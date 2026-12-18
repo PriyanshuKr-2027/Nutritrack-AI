@@ -1,17 +1,24 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  View,
-  Text,
-  ActivityIndicator,
-  StatusBar,
-  BackHandler,
-} from 'react-native';
+import { View, Text, ActivityIndicator, StatusBar } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 
 import { supabase, SessionProvider, useSession, isSupabaseConfigured } from './lib/supabase';
+import {
+  queryClient,
+  asyncStoragePersister,
+  clearPersistedQueryCache,
+} from './lib/queryPersistence';
+import { clearOfflineQueue, type QueuedMealItem } from './lib/offlineQueue';
+import { useAppNavigation } from './lib/useAppNavigation';
+import { useMealLogger } from './lib/useMealLogger';
+import {
+  scheduleRemindersFromPrefs,
+  subscribeNotificationResponses,
+} from './lib/notifications';
+import type { YesterdayMealGroup } from './lib/favorites';
 import { LoginView } from './components/LoginView';
 import { SignUpView } from './components/SignUpView';
 import { ForgotPasswordView } from './components/ForgotPasswordView';
@@ -39,43 +46,14 @@ import { ErrorToast } from './components/ErrorToast';
 import type { ErrorToastRef } from './components/ErrorToast';
 import { MedicalDisclaimerModal } from './components/MedicalDisclaimerModal';
 import { syncMealPatterns, checkMealCache, clearMealCache } from './lib/mealCache';
-import type { CachedMealPattern } from './lib/mealCache';
-import type { FinalResultData } from './components/FinalResultsView';
 import type { NutritionPlan } from './lib/nutritionCalc';
 import { createUniqueFoodId, getFoodImage } from './lib/nutritionLookup';
 import type { FoodItem } from './lib/nutritionLookup';
 import type { LabelData, MealType } from './lib/types';
-import { getLocalDateString, getLocalDayRangeUtc } from './lib/dateUtils';
-import { invalidateMealQueries } from './lib/queryKeys';
 import { hasAcceptedDisclaimer, setDisclaimerAccepted } from './lib/compliance';
-
-// ─── Storage key helpers ──────────────────────────────────────────────────────
 
 const LEGACY_ONBOARDING_KEY = 'onboarding_complete';
 const getOnboardingKey = (userId: string) => `onboarding_complete:${userId}`;
-
-type AuthScreen = 'login' | 'signup' | 'forgotPassword';
-type LogFlow = 'camera' | 'voice' | 'label' | 'manual' | null;
-
-type AppView =
-  | 'dashboard'
-  | 'search'
-  | 'customFood'
-  | 'editEntry'
-  | 'camera'
-  | 'scanning'
-  | 'multiConfirm'
-  | 'finalResults'
-  | 'voice'
-  | 'scanLabel'
-  | 'labelResult'
-  | 'history'
-  | 'trends'
-  | 'mealDetail'
-  | 'dayDetail'
-  | 'profile';
-
-const queryClient = new QueryClient();
 
 function parseServingWeightGrams(servingSize?: string): number {
   if (!servingSize) return 100;
@@ -91,6 +69,10 @@ function foodItemDataToFoodItem(data: FoodItemData): FoodItem {
   const unitWeight = Math.max(1, parseFloat(data.servingSize) || 100);
   const calPer100 = parseFloat(data.calories) || 0;
   const caloriesPerUnit = Math.round((unitWeight / 100) * calPer100);
+  const unitLabel =
+    data.unit && data.unit !== 'g'
+      ? `1 ${data.unit} (${unitWeight}g)`
+      : `${unitWeight}g`;
 
   return {
     id: createUniqueFoodId('manual'),
@@ -99,178 +81,68 @@ function foodItemDataToFoodItem(data: FoodItemData): FoodItem {
     quantity: 1,
     calories: caloriesPerUnit,
     caloriesPerUnit,
-    unit: data.unit === 'pieces' ? `1 piece (${unitWeight}g)` : `${unitWeight}g`,
+    unit: unitLabel,
+    servingUnit: data.unit || 'g',
     protein_per_100g: parseFloat(data.protein) || 0,
     carbs_per_100g: parseFloat(data.carbs) || 0,
     fat_per_100g: parseFloat(data.fat) || 0,
+    fiber_per_100g: parseFloat(data.fiber) || 0,
     calories_per_100g: calPer100,
     defaultWeight: unitWeight,
     food_source: data.source || 'custom',
   };
 }
 
-interface MealItemPayload {
-  food_name: string;
-  food_source: string;
-  quantity: number;
-  weight_g: number;
-  calories: number;
-  protein_g: number;
-  carbs_g: number;
-  fat_g: number;
-}
-
-interface LabelPayload {
-  energy_kcal: number;
-  protein_g: number;
-  carbs_g: number;
-  fat_g: number;
-  sodium_mg: number;
-  sugar_g: number;
-  serving_size: string | null;
-  raw_ocr_text: string | null;
-}
-
-/**
- * Atomic meal logger using `log_meal_with_items` RPC when available, with a
- * backwards-compatible client fallback that also recalculates `meals.total_*`.
- */
-async function persistMeal(
-  userId: string,
-  mealTypeRaw: string,
-  detectionSource: 'manual' | 'photo' | 'voice' | 'label',
-  items: MealItemPayload[],
-  labelPayload: LabelPayload | null = null,
-): Promise<void> {
-  const mealType = mealTypeRaw.toLowerCase();
-  const nowIso = new Date().toISOString();
-  const { startIso, endIso } = getLocalDayRangeUtc(getLocalDateString());
-
-  const { error: rpcError } = await supabase.rpc('log_meal_with_items', {
-    p_meal_type: mealType,
-    p_logged_at: nowIso,
-    p_day_start: startIso,
-    p_day_end: endIso,
-    p_detection_source: detectionSource,
-    p_items: items as any,
-    p_label: labelPayload as any,
-  });
-
-  if (!rpcError) return;
-
-  // Fall back only when the RPC hasn't been deployed yet on the target Supabase project.
-  if (rpcError.code !== 'PGRST202') {
-    throw rpcError;
-  }
-
-  let { data: meal, error: mealError } = await supabase
-    .from('meals')
-    .select('id')
-    .eq('user_id', userId)
-    .gte('logged_at', startIso)
-    .lte('logged_at', endIso)
-    .eq('meal_type', mealType)
-    .order('logged_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (mealError && mealError.code !== 'PGRST116') throw mealError;
-
-  if (!meal) {
-    const { data: newMeal, error: insertMealErr } = await supabase
-      .from('meals')
-      .insert({
-        user_id: userId,
-        logged_at: nowIso,
-        meal_type: mealType,
-        detection_source: detectionSource,
-      })
-      .select('id')
-      .single();
-    if (insertMealErr) throw insertMealErr;
-    meal = newMeal;
-  }
-
-  const insertedItemsPayload = items.map((i) => ({ ...i, meal_id: meal!.id }));
-  const { data: insertedItems, error: itemsErr } = await supabase
-    .from('meal_items')
-    .insert(insertedItemsPayload)
-    .select('id');
-  if (itemsErr) throw itemsErr;
-
-  if (labelPayload && insertedItems && insertedItems[0]) {
-    const { error: lnErr } = await supabase.from('label_nutrients').insert({
-      meal_item_id: insertedItems[0].id,
-      ...labelPayload,
-    });
-    if (lnErr) throw lnErr;
-  }
-
-  // Recompute and store meals.total_* so History/DayDetail/MealDetail/Profile stay accurate.
-  const { data: allItems } = await supabase
-    .from('meal_items')
-    .select('calories, protein_g, carbs_g, fat_g')
-    .eq('meal_id', meal.id);
-
-  if (allItems) {
-    const totals = allItems.reduce(
-      (acc, curr) => {
-        acc.cal += Number(curr.calories || 0);
-        acc.p += Number(curr.protein_g || 0);
-        acc.c += Number(curr.carbs_g || 0);
-        acc.f += Number(curr.fat_g || 0);
-        return acc;
-      },
-      { cal: 0, p: 0, c: 0, f: 0 },
-    );
-
-    await supabase
-      .from('meals')
-      .update({
-        total_calories: Math.round(totals.cal),
-        total_protein_g: Math.round(totals.p * 10) / 10,
-        total_carbs_g: Math.round(totals.c * 10) / 10,
-        total_fat_g: Math.round(totals.f * 10) / 10,
-      })
-      .eq('id', meal.id);
-  }
-}
-
-// ─── Main App Shell (inside providers) ────────────────────────────────────────
-
 function AppShell() {
   const { session, user, loading } = useSession();
-  const [authScreen, setAuthScreen] = useState<AuthScreen>('login');
   const toastRef = useRef<ErrorToastRef>(null);
 
   const [hasCompletedOnboarding, setHasCompletedOnboarding] = useState<boolean | null>(null);
   const [disclaimerAccepted, setDisclaimerAcceptedState] = useState<boolean | null>(null);
 
-  // Flow & cache state
-  const [currentFlow, setCurrentFlow] = useState<LogFlow>(null);
-  const [isAddingToMultiConfirm, setIsAddingToMultiConfirm] = useState(false);
-  const [currentCacheMatch, setCurrentCacheMatch] = useState<CachedMealPattern | null>(null);
+  const nav = useAppNavigation(!!session);
 
-  // History flow state
-  const [selectedMealId, setSelectedMealId] = useState<string | null>(null);
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const notifyMessage = useCallback((msg: string) => {
+    toastRef.current?.show(msg);
+  }, []);
 
-  // Navigation state
-  const [currentView, setCurrentView] = useState<AppView>('dashboard');
-  const [activeTab, setActiveTab] = useState<string>('home');
-  const [selectedFood, setSelectedFood] = useState<FoodItemData | null>(null);
+  const logger = useMealLogger(user?.id, notifyMessage);
 
-  // Photo / voice / multi-confirm state
-  const [capturedImageUri, setCapturedImageUri] = useState<string | null>(null);
-  const [detectedFoods, setDetectedFoods] = useState<FoodItem[]>([]);
-  const [detectedMealType, setDetectedMealType] = useState<MealType>('snack');
-  const [finalResultData, setFinalResultData] = useState<FinalResultData | null>(null);
+  // Sync notifications & tap deep links for authenticated sessions
+  useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
 
-  // Label scan flow state
-  const [scannedLabelData, setScannedLabelData] = useState<LabelData | null>(null);
-  const [labelScanSource, setLabelScanSource] = useState<'openfoodfacts' | 'ocr'>('openfoodfacts');
+    AsyncStorage.getItem(`user_prefs:${user.id}`)
+      .then((raw) => {
+        if (!active || !raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed?.notificationSettings) {
+          scheduleRemindersFromPrefs(parsed.notificationSettings, false).catch(() => {});
+        }
+      })
+      .catch(() => {});
 
-  // ── Resolve onboarding & medical disclaimer per user ──────────────────────
+    const unsub = subscribeNotificationResponses((screen) => {
+      if (screen === 'camera') {
+        nav.setCurrentFlow('camera');
+        nav.setCurrentView('camera');
+      } else if (screen === 'search') {
+        nav.setCurrentFlow('manual');
+        nav.setCurrentView('search');
+      } else if (screen === 'trends') {
+        nav.setActiveTab('trends');
+        nav.setCurrentView('trends');
+      }
+    });
+
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [user?.id, nav.setActiveTab, nav.setCurrentFlow, nav.setCurrentView]);
+
+  // Resolve onboarding & medical disclaimer per user
   useEffect(() => {
     if (!user) {
       setHasCompletedOnboarding(null);
@@ -319,118 +191,33 @@ function AppShell() {
     };
   }, [user]);
 
-  const navigateBack = useCallback((): boolean => {
-    switch (currentView) {
-      case 'dashboard':
-        return false; // Let OS exit app from root home tab
-      case 'history':
-      case 'trends':
-      case 'profile':
-        setCurrentView('dashboard');
-        setActiveTab('home');
-        return true;
-      case 'search':
-        if (isAddingToMultiConfirm) {
-          setIsAddingToMultiConfirm(false);
-          setCurrentView('multiConfirm');
-        } else {
-          setCurrentView('dashboard');
-        }
-        return true;
-      case 'customFood':
-        setCurrentView('search');
-        return true;
-      case 'editEntry':
-        setSelectedFood(null);
-        setCurrentView('search');
-        return true;
-      case 'camera':
-      case 'voice':
-      case 'scanLabel':
-      case 'scanning':
-        setCurrentView('dashboard');
-        return true;
-      case 'multiConfirm':
-        if (currentFlow === 'camera') setCurrentView('camera');
-        else if (currentFlow === 'voice') setCurrentView('voice');
-        else if (currentFlow === 'manual') setCurrentView('search');
-        else setCurrentView('dashboard');
-        return true;
-      case 'labelResult':
-        setScannedLabelData(null);
-        setCapturedImageUri(null);
-        setCurrentView('scanLabel');
-        return true;
-      case 'finalResults':
-        if (currentFlow === 'camera' || currentFlow === 'voice' || currentFlow === 'manual') {
-          setCurrentView('multiConfirm');
-        } else if (currentFlow === 'label') {
-          setCurrentView('labelResult');
-        } else {
-          setCurrentView('dashboard');
-        }
-        return true;
-      case 'mealDetail':
-        setCurrentView('history');
-        setActiveTab('history');
-        return true;
-      case 'dayDetail':
-        setCurrentView('history');
-        setActiveTab('history');
-        return true;
-      default:
-        setCurrentView('dashboard');
-        setActiveTab('home');
-        return true;
-    }
-  }, [currentView, currentFlow, isAddingToMultiConfirm]);
-
-  // ── Android hardware back button ──────────────────────────────────────────
-  useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (!session) {
-        if (authScreen !== 'login') {
-          setAuthScreen('login');
-          return true;
-        }
-        return false;
-      }
-      return navigateBack();
-    });
-    return () => sub.remove();
-  }, [session, authScreen, navigateBack]);
-
-  // ── Onboarding complete handler (upsert + error handling) ─────────────────
   const handleOnboardingComplete = async (
     plan: NutritionPlan,
     rawStats: OnboardingRawStats,
   ) => {
     if (!user) return;
-
     try {
-      const { error } = await supabase
-        .from('profiles')
-        .upsert(
-          {
-            id:               user.id,
-            name:             rawStats.name || null,
-            calorie_goal:     plan.goalCalories,
-            protein_goal_g:   plan.protein,
-            carbs_goal_g:     plan.carbs,
-            fat_goal_g:       plan.fat,
-            bmr:              plan.bmr,
-            tdee:             plan.tdee,
-            weight_kg:        rawStats.weight_kg,
-            height_cm:        rawStats.height_cm,
-            age:              rawStats.age,
-            gender:           rawStats.gender,
-            activity_level:   rawStats.activity_level,
-            goal:             plan.goal,
-            target_weight_kg: plan.targetWeight ?? null,
-            goal_weeks:       plan.inputWeeks ?? null,
-          },
-          { onConflict: 'id' },
-        );
+      const { error } = await supabase.from('profiles').upsert(
+        {
+          id: user.id,
+          name: rawStats.name || null,
+          calorie_goal: plan.goalCalories,
+          protein_goal_g: plan.protein,
+          carbs_goal_g: plan.carbs,
+          fat_goal_g: plan.fat,
+          bmr: plan.bmr,
+          tdee: plan.tdee,
+          weight_kg: rawStats.weight_kg,
+          height_cm: rawStats.height_cm,
+          age: rawStats.age,
+          gender: rawStats.gender,
+          activity_level: rawStats.activity_level,
+          goal: plan.goal,
+          target_weight_kg: plan.targetWeight ?? null,
+          goal_weeks: plan.inputWeeks ?? null,
+        },
+        { onConflict: 'id' },
+      );
 
       if (error) throw error;
 
@@ -448,7 +235,18 @@ function AppShell() {
     }
   };
 
-  // ── Manual food logging handler (search → editEntry flow) ─────────────────
+  const handleCopyYesterdayMeal = useCallback(
+    (meal: YesterdayMealGroup) => {
+      nav.setDetectedFoods(meal.items);
+      nav.setDetectedMealType((meal.mealType?.toLowerCase() as MealType) || 'snack');
+      nav.setCurrentCacheMatch(null);
+      nav.setCapturedImageUri(null);
+      nav.setCurrentFlow('manual');
+      nav.setCurrentView('multiConfirm');
+    },
+    [nav],
+  );
+
   const handleLogFood = async (entry: {
     foodData: FoodItemData;
     quantity: number;
@@ -458,11 +256,11 @@ function AppShell() {
     calculatedProtein: number;
     calculatedCarbs: number;
     calculatedFat: number;
+    calculatedFiber?: number;
   }) => {
     if (!user) return;
-
     try {
-      await persistMeal(user.id, entry.mealType, 'manual', [
+      const { queued } = await logger.persistMealWithOfflineFallback(entry.mealType, 'manual', [
         {
           food_name: entry.foodData.name,
           food_source: entry.foodData.source || 'custom',
@@ -472,15 +270,20 @@ function AppShell() {
           protein_g: entry.calculatedProtein,
           carbs_g: entry.calculatedCarbs,
           fat_g: entry.calculatedFat,
+          fiber_g: entry.calculatedFiber ?? 0,
         },
       ]);
 
-      await invalidateMealQueries(queryClient);
-      syncMealPatterns(user.id).catch(() => {});
-      setCurrentView('dashboard');
-      setActiveTab('home');
-      setSelectedFood(null);
-      setCurrentFlow(null);
+      if (queued) {
+        toastRef.current?.show('Saved offline — will sync when back online');
+      } else {
+        syncMealPatterns(user.id).catch(() => {});
+      }
+
+      nav.setCurrentView('dashboard');
+      nav.setActiveTab('home');
+      nav.setSelectedFood(null);
+      nav.setCurrentFlow(null);
     } catch (err: any) {
       console.error('Error logging food:', err);
       toastRef.current?.show(
@@ -490,20 +293,18 @@ function AppShell() {
     }
   };
 
-  // ── Photo / voice / multi-select confirmation handler ─────────────────────
   const handleConfirmMeal = async (confirmedItems: FoodItem[]) => {
     if (!user || confirmedItems.length === 0) return;
-
     try {
-      const mealType = detectedMealType || 'snack';
+      const mealType = nav.detectedMealType || 'snack';
       const source: 'photo' | 'voice' | 'manual' =
-        currentFlow === 'voice'
+        nav.currentFlow === 'voice'
           ? 'voice'
-          : currentFlow === 'manual'
+          : nav.currentFlow === 'manual'
           ? 'manual'
           : 'photo';
 
-      const payload: MealItemPayload[] = confirmedItems.map((item) => {
+      const payload: QueuedMealItem[] = confirmedItems.map((item) => {
         const sw = item.defaultWeight * item.quantity;
         return {
           food_name: item.name,
@@ -514,11 +315,16 @@ function AppShell() {
           protein_g: Math.round((sw / 100) * item.protein_per_100g * 10) / 10,
           carbs_g: Math.round((sw / 100) * item.carbs_per_100g * 10) / 10,
           fat_g: Math.round((sw / 100) * item.fat_per_100g * 10) / 10,
+          fiber_g: Math.round((sw / 100) * (item.fiber_per_100g || 0) * 10) / 10,
         };
       });
 
-      await persistMeal(user.id, mealType, source, payload);
-      await invalidateMealQueries(queryClient);
+      const { queued } = await logger.persistMealWithOfflineFallback(mealType, source, payload);
+      if (queued) {
+        toastRef.current?.show('Saved offline — will sync when back online');
+      } else {
+        syncMealPatterns(user.id).catch(() => {});
+      }
 
       const totalCalories = confirmedItems.reduce((s, i) => s + i.calories, 0);
       const totalProtein = Math.round(payload.reduce((s, i) => s + i.protein_g, 0));
@@ -532,11 +338,11 @@ function AppShell() {
         minute: '2-digit',
       })}`;
 
-      setFinalResultData({
+      nav.setFinalResultData({
         name: confirmedItems.length === 1 ? confirmedItems[0].name : `${confirmedItems.length} items`,
         mealType: mealLabel,
         timestamp: timeStr,
-        image: capturedImageUri || confirmedItems[0]?.image || '',
+        image: nav.capturedImageUri || confirmedItems[0]?.image || '',
         calories: totalCalories,
         macros: {
           protein: { label: 'Protein', value: totalProtein, unit: 'g', color: 'bg-green-500' },
@@ -548,9 +354,7 @@ function AppShell() {
           amount: `${Math.round(i.defaultWeight * i.quantity)}g`,
         })),
       });
-      setCurrentView('finalResults');
-
-      syncMealPatterns(user.id).catch(() => {});
+      nav.setCurrentView('finalResults');
     } catch (err: any) {
       console.error('Error saving meal:', err);
       toastRef.current?.show(
@@ -560,7 +364,6 @@ function AppShell() {
     }
   };
 
-  // ── Handle confirm label result (atomic RPC + raw_ocr_text + productName) ─
   const handleConfirmLabel = async (data: LabelData, servings: number) => {
     if (!user) return;
     try {
@@ -574,23 +377,27 @@ function AppShell() {
       const totalP = Math.round(getNum(data.protein) * servings * 10) / 10;
       const totalC = Math.round(getNum(data.carbs) * servings * 10) / 10;
       const totalF = Math.round(getNum(data.fat) * servings * 10) / 10;
+      const totalSugar = Math.round(getNum(data.sugar) * servings * 10) / 10;
+      const totalSodium = Math.round(getNum(data.sodium) * servings * 10) / 10;
       const productName = (data.productName || '').trim() || 'Packaged Food';
       const mealType = (data.mealType || 'snack').toLowerCase() as MealType;
 
-      await persistMeal(
-        user.id,
+      const { queued } = await logger.persistMealWithOfflineFallback(
         mealType,
         'label',
         [
           {
             food_name: productName,
-            food_source: labelScanSource === 'ocr' ? 'ocr_label' : 'openfoodfacts',
+            food_source: nav.labelScanSource === 'ocr' ? 'ocr_label' : 'openfoodfacts',
             quantity: servings,
             weight_g: totalWeight,
             calories: totalCal,
             protein_g: totalP,
             carbs_g: totalC,
             fat_g: totalF,
+            fiber_g: 0,
+            sugar_g: totalSugar,
+            sodium_mg: totalSodium,
           },
         ],
         {
@@ -605,7 +412,11 @@ function AppShell() {
         },
       );
 
-      await invalidateMealQueries(queryClient);
+      if (queued) {
+        toastRef.current?.show('Saved offline — will sync when back online');
+      } else {
+        syncMealPatterns(user.id).catch(() => {});
+      }
 
       const now = new Date();
       const timeStr = `Today, ${now.toLocaleTimeString('en-IN', {
@@ -614,11 +425,11 @@ function AppShell() {
       })}`;
       const mealLabel = mealType.charAt(0).toUpperCase() + mealType.slice(1);
 
-      setFinalResultData({
+      nav.setFinalResultData({
         name: productName,
         mealType: mealLabel,
         timestamp: timeStr,
-        image: capturedImageUri || '',
+        image: nav.capturedImageUri || '',
         calories: totalCal,
         macros: {
           protein: { label: 'Protein', value: Math.round(totalP), unit: 'g', color: 'bg-green-500' },
@@ -627,10 +438,8 @@ function AppShell() {
         },
         ingredients: [{ name: productName, amount: `${servings} serving(s) • ${totalWeight}g` }],
       });
-      setCurrentFlow('label');
-      setCurrentView('finalResults');
-
-      syncMealPatterns(user.id).catch(() => {});
+      nav.setCurrentFlow('label');
+      nav.setCurrentView('finalResults');
     } catch (err: any) {
       console.error('[handleConfirmLabel] Error:', err);
       toastRef.current?.show(err?.message || 'Failed to log packaged food');
@@ -638,31 +447,29 @@ function AppShell() {
     }
   };
 
-  // ── Full logout & per-user storage cleanup ────────────────────────────────
   const handleLogout = async () => {
     const uid = user?.id;
     try {
       await supabase.auth.signOut();
     } finally {
-      queryClient.clear();
+      await clearPersistedQueryCache();
       await clearMealCache(uid);
+      await clearOfflineQueue(uid);
+      await scheduleRemindersFromPrefs({
+        dailyReminders: false,
+        mealAlerts: false,
+        goalUpdates: false,
+      }).catch(() => {});
       await AsyncStorage.removeItem(LEGACY_ONBOARDING_KEY);
       if (uid) {
         await AsyncStorage.removeItem(getOnboardingKey(uid));
       }
-      setCurrentView('dashboard');
-      setActiveTab('home');
-      setCurrentFlow(null);
-      setIsAddingToMultiConfirm(false);
-      setDetectedFoods([]);
-      setCapturedImageUri(null);
-      setScannedLabelData(null);
-      setSelectedFood(null);
-      setCurrentCacheMatch(null);
+      nav.resetToDashboard();
+      nav.setSelectedFood(null);
+      nav.setScannedLabelData(null);
     }
   };
 
-  // ── Missing .env configuration guard ──────────────────────────────────────
   if (!isSupabaseConfigured) {
     return (
       <View className="flex-1 bg-black items-center justify-center px-8">
@@ -678,7 +485,6 @@ function AppShell() {
     );
   }
 
-  // ── Loading ───────────────────────────────────────────────────────────────
   if (loading) {
     return (
       <View style={{ flex: 1, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }}>
@@ -689,32 +495,30 @@ function AppShell() {
     );
   }
 
-  // ── Not authenticated ─────────────────────────────────────────────────────
   if (!session) {
     return (
       <>
         <StatusBar barStyle="light-content" backgroundColor="#000" />
-        {authScreen === 'login' && (
+        {nav.authScreen === 'login' && (
           <LoginView
-            onSignUp={() => setAuthScreen('signup')}
-            onForgotPassword={() => setAuthScreen('forgotPassword')}
+            onSignUp={() => nav.setAuthScreen('signup')}
+            onForgotPassword={() => nav.setAuthScreen('forgotPassword')}
           />
         )}
-        {authScreen === 'signup' && (
+        {nav.authScreen === 'signup' && (
           <SignUpView
-            onLogin={() => setAuthScreen('login')}
-            onBack={() => setAuthScreen('login')}
+            onLogin={() => nav.setAuthScreen('login')}
+            onBack={() => nav.setAuthScreen('login')}
           />
         )}
-        {authScreen === 'forgotPassword' && (
-          <ForgotPasswordView onBack={() => setAuthScreen('login')} />
+        {nav.authScreen === 'forgotPassword' && (
+          <ForgotPasswordView onBack={() => nav.setAuthScreen('login')} />
         )}
         <ErrorToast ref={toastRef} />
       </>
     );
   }
 
-  // ── Resolving onboarding ──────────────────────────────────────────────────
   if (hasCompletedOnboarding === null || disclaimerAccepted === null) {
     return (
       <View style={{ flex: 1, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }}>
@@ -724,7 +528,6 @@ function AppShell() {
     );
   }
 
-  // ── Onboarding ────────────────────────────────────────────────────────────
   if (!hasCompletedOnboarding) {
     return (
       <>
@@ -735,7 +538,6 @@ function AppShell() {
     );
   }
 
-  // ── Main App Views ────────────────────────────────────────────────────────
   return (
     <>
       <StatusBar barStyle="light-content" backgroundColor="#000" />
@@ -749,310 +551,332 @@ function AppShell() {
         }}
       />
       <View style={{ flex: 1, backgroundColor: '#000' }}>
-        {/* ── Dashboard ─────────────────────────────────────────────────── */}
-        {currentView === 'dashboard' && (
+        {nav.currentView === 'dashboard' && (
           <DashboardView
+            pendingOfflineCount={logger.pendingCount}
+            onSyncPending={() => logger.syncPendingMeals()}
+            onCopyYesterdayMeal={handleCopyYesterdayMeal}
             onOpenSearch={() => {
-              setIsAddingToMultiConfirm(false);
-              setCurrentFlow('manual');
-              setCurrentView('search');
+              nav.setIsAddingToMultiConfirm(false);
+              nav.setReplaceTargetId(null);
+              nav.setCurrentFlow('manual');
+              nav.setCurrentView('search');
             }}
             onOpenCam={() => {
-              setCurrentFlow('camera');
-              setCurrentView('camera');
+              nav.setCurrentFlow('camera');
+              nav.setCurrentView('camera');
             }}
             onOpenVoice={() => {
-              setCurrentFlow('voice');
-              setCurrentView('voice');
+              nav.setCurrentFlow('voice');
+              nav.setCurrentView('voice');
             }}
             onOpenScanLabel={() => {
-              setCurrentFlow('label');
-              setCurrentView('scanLabel');
+              nav.setCurrentFlow('label');
+              nav.setCurrentView('scanLabel');
             }}
             onOpenHistory={() => {
-              setCurrentView('history');
-              setActiveTab('history');
+              nav.setCurrentView('history');
+              nav.setActiveTab('history');
             }}
             onOpenProfile={() => {
-              setCurrentView('profile');
-              setActiveTab('profile');
+              nav.setCurrentView('profile');
+              nav.setActiveTab('profile');
             }}
             onOpenDayDetail={(date) => {
-              setSelectedDate(date);
-              setCurrentView('dayDetail');
+              nav.setSelectedDate(date);
+              nav.setCurrentView('dayDetail');
             }}
             onOpenMealDetail={(id) => {
-              setSelectedMealId(id);
-              setCurrentView('mealDetail');
+              nav.setSelectedMealId(id);
+              nav.setCurrentView('mealDetail');
             }}
           />
         )}
 
-        {/* ── Manual search flow ────────────────────────────────────────── */}
-        {currentView === 'search' && (
+        {nav.currentView === 'search' && (
           <SearchFoodView
+            titleOverride={nav.replaceTargetId ? 'Replace food' : undefined}
+            singleSelectOnly={!!nav.replaceTargetId}
+            onCopyYesterdayMeal={handleCopyYesterdayMeal}
             onBack={() => {
-              if (isAddingToMultiConfirm) {
-                setIsAddingToMultiConfirm(false);
-                setCurrentView('multiConfirm');
+              if (nav.isAddingToMultiConfirm || nav.replaceTargetId) {
+                nav.setIsAddingToMultiConfirm(false);
+                nav.setReplaceTargetId(null);
+                nav.setCurrentView('multiConfirm');
               } else {
-                setCurrentView('dashboard');
+                nav.setCurrentView('dashboard');
               }
             }}
             onSelect={(data) => {
               if (data.length === 0) return;
 
-              if (isAddingToMultiConfirm) {
+              if (nav.replaceTargetId) {
+                const replacement = foodItemDataToFoodItem(data[0]);
+                const targetId = nav.replaceTargetId;
+                nav.setDetectedFoods((prev) =>
+                  prev.map((item) => (item.id === targetId ? replacement : item)),
+                );
+                nav.setReplaceTargetId(null);
+                nav.setCurrentCacheMatch(null);
+                nav.setCurrentView('multiConfirm');
+                return;
+              }
+
+              if (nav.isAddingToMultiConfirm) {
                 const appended = data.map(foodItemDataToFoodItem);
-                setDetectedFoods((prev) => [...prev, ...appended]);
-                setCurrentCacheMatch(null);
-                setIsAddingToMultiConfirm(false);
-                setCurrentView('multiConfirm');
+                nav.setDetectedFoods((prev) => [...prev, ...appended]);
+                nav.setCurrentCacheMatch(null);
+                nav.setIsAddingToMultiConfirm(false);
+                nav.setCurrentView('multiConfirm');
                 return;
               }
 
               if (data.length > 1) {
-                setDetectedFoods(data.map(foodItemDataToFoodItem));
-                setCurrentCacheMatch(null);
-                setCurrentFlow('manual');
-                setCurrentView('multiConfirm');
+                nav.setDetectedFoods(data.map(foodItemDataToFoodItem));
+                nav.setCurrentCacheMatch(null);
+                nav.setCurrentFlow('manual');
+                nav.setCurrentView('multiConfirm');
                 return;
               }
 
-              setSelectedFood(data[0]);
-              setCurrentFlow('manual');
-              setCurrentView('editEntry');
+              nav.setSelectedFood(data[0]);
+              nav.setCurrentFlow('manual');
+              nav.setCurrentView('editEntry');
             }}
-            onCustomFood={() => setCurrentView('customFood')}
+            onCustomFood={() => nav.setCurrentView('customFood')}
           />
         )}
 
-        {currentView === 'customFood' && (
+        {nav.currentView === 'customFood' && (
           <CreateCustomFoodView
-            onBack={() => setCurrentView('search')}
+            onBack={() => nav.setCurrentView('search')}
             onComplete={(food) => {
-              if (isAddingToMultiConfirm) {
-                setDetectedFoods((prev) => [...prev, foodItemDataToFoodItem(food)]);
-                setIsAddingToMultiConfirm(false);
-                setCurrentView('multiConfirm');
+              const converted = foodItemDataToFoodItem(food);
+              if (nav.replaceTargetId) {
+                const targetId = nav.replaceTargetId;
+                nav.setDetectedFoods((prev) =>
+                  prev.map((item) => (item.id === targetId ? converted : item)),
+                );
+                nav.setReplaceTargetId(null);
+                nav.setCurrentView('multiConfirm');
+              } else if (nav.isAddingToMultiConfirm) {
+                nav.setDetectedFoods((prev) => [...prev, converted]);
+                nav.setIsAddingToMultiConfirm(false);
+                nav.setCurrentView('multiConfirm');
               } else {
-                setSelectedFood(food);
-                setCurrentFlow('manual');
-                setCurrentView('editEntry');
+                nav.setSelectedFood(food);
+                nav.setCurrentFlow('manual');
+                nav.setCurrentView('editEntry');
               }
             }}
           />
         )}
 
-        {currentView === 'editEntry' && selectedFood && (
+        {nav.currentView === 'editEntry' && nav.selectedFood && (
           <EditEntryView
-            initialData={selectedFood}
+            initialData={nav.selectedFood}
             onBack={() => {
-              setSelectedFood(null);
-              setCurrentView('search');
+              nav.setSelectedFood(null);
+              nav.setCurrentView('search');
             }}
-            onAddIngredient={() => setCurrentView('search')}
+            onAddIngredient={() => nav.setCurrentView('search')}
             onConfirm={handleLogFood}
           />
         )}
 
-        {/* ── Photo flow ────────────────────────────────────────────────── */}
-        {currentView === 'camera' && (
+        {nav.currentView === 'camera' && (
           <CameraView
-            onClose={() => setCurrentView('dashboard')}
+            onClose={() => nav.setCurrentView('dashboard')}
             onCapture={(uri) => {
-              setCapturedImageUri(uri);
-              setCurrentFlow('camera');
-              setCurrentView('scanning');
+              nav.setCapturedImageUri(uri);
+              nav.setCurrentFlow('camera');
+              nav.setCurrentView('scanning');
             }}
           />
         )}
 
-        {currentView === 'scanning' && capturedImageUri && (
+        {nav.currentView === 'scanning' && nav.capturedImageUri && (
           <ScanningView
-            capturedImage={capturedImageUri}
+            capturedImage={nav.capturedImageUri}
             onClose={() => {
-              setCapturedImageUri(null);
-              setCurrentView('dashboard');
+              nav.setCapturedImageUri(null);
+              nav.setCurrentView('dashboard');
             }}
             onComplete={async (foods, mealType) => {
-              setDetectedFoods(foods);
-              setDetectedMealType((mealType?.toLowerCase() as MealType) || 'snack');
-              setCurrentFlow('camera');
+              nav.setDetectedFoods(foods);
+              nav.setDetectedMealType((mealType?.toLowerCase() as MealType) || 'snack');
+              nav.setCurrentFlow('camera');
               const match = user ? await checkMealCache(user.id, foods) : null;
-              setCurrentCacheMatch(match);
-              setCurrentView('multiConfirm');
+              nav.setCurrentCacheMatch(match);
+              nav.setCurrentView('multiConfirm');
             }}
             onTimeout={() => {
-              setCapturedImageUri(null);
-              setCurrentFlow('manual');
-              setCurrentView('search');
+              nav.setCapturedImageUri(null);
+              nav.setCurrentFlow('manual');
+              nav.setCurrentView('search');
             }}
             onManualFallback={() => {
-              setCapturedImageUri(null);
-              setCurrentFlow('manual');
-              setCurrentView('search');
+              nav.setCapturedImageUri(null);
+              nav.setCurrentFlow('manual');
+              nav.setCurrentView('search');
             }}
           />
         )}
 
-        {currentView === 'multiConfirm' && (
+        {nav.currentView === 'multiConfirm' && (
           <MultiItemConfirmView
-            initialItems={detectedFoods}
-            capturedImage={capturedImageUri ?? undefined}
-            cacheMatch={currentCacheMatch}
+            initialItems={nav.detectedFoods}
+            capturedImage={nav.capturedImageUri ?? undefined}
+            cacheMatch={nav.currentCacheMatch}
             onBack={() => {
-              if (currentFlow === 'camera') setCurrentView('camera');
-              else if (currentFlow === 'voice') setCurrentView('voice');
-              else if (currentFlow === 'manual') setCurrentView('search');
-              else setCurrentView('dashboard');
+              if (nav.currentFlow === 'camera') nav.setCurrentView('camera');
+              else if (nav.currentFlow === 'voice') nav.setCurrentView('voice');
+              else if (nav.currentFlow === 'manual') nav.setCurrentView('search');
+              else nav.setCurrentView('dashboard');
             }}
             onConfirm={handleConfirmMeal}
             onAddItem={() => {
-              setIsAddingToMultiConfirm(true);
-              setCurrentView('search');
+              nav.setReplaceTargetId(null);
+              nav.setIsAddingToMultiConfirm(true);
+              nav.setCurrentView('search');
+            }}
+            onReplaceItem={(itemId) => {
+              nav.setIsAddingToMultiConfirm(false);
+              nav.setReplaceTargetId(itemId);
+              nav.setCurrentView('search');
             }}
           />
         )}
 
-        {currentView === 'finalResults' && finalResultData && (
+        {nav.currentView === 'finalResults' && nav.finalResultData && (
           <FinalResultsView
-            data={finalResultData}
+            data={nav.finalResultData}
             onBack={() => {
-              if (currentFlow === 'camera' || currentFlow === 'voice' || currentFlow === 'manual') {
-                setCurrentView('multiConfirm');
-              } else if (currentFlow === 'label') {
-                setCurrentView('labelResult');
+              if (nav.currentFlow === 'camera' || nav.currentFlow === 'voice' || nav.currentFlow === 'manual') {
+                nav.setCurrentView('multiConfirm');
+              } else if (nav.currentFlow === 'label') {
+                nav.setCurrentView('labelResult');
               } else {
-                setCurrentView('dashboard');
+                nav.setCurrentView('dashboard');
               }
             }}
-            onDone={() => {
-              setCapturedImageUri(null);
-              setDetectedFoods([]);
-              setFinalResultData(null);
-              setCurrentCacheMatch(null);
-              setCurrentFlow(null);
-              setCurrentView('dashboard');
-              setActiveTab('home');
-            }}
+            onDone={nav.resetToDashboard}
           />
         )}
 
-        {currentView === 'voice' && (
+        {nav.currentView === 'voice' && (
           <VoiceRecordView
-            onClose={() => setCurrentView('dashboard')}
+            onClose={() => nav.setCurrentView('dashboard')}
             onComplete={async (foods, mealType) => {
-              setDetectedFoods(foods);
-              setDetectedMealType((mealType?.toLowerCase() as MealType) || 'snack');
-              setCurrentFlow('voice');
+              nav.setDetectedFoods(foods);
+              nav.setDetectedMealType((mealType?.toLowerCase() as MealType) || 'snack');
+              nav.setCurrentFlow('voice');
               const match = user ? await checkMealCache(user.id, foods) : null;
-              setCurrentCacheMatch(match);
-              setCurrentView('multiConfirm');
+              nav.setCurrentCacheMatch(match);
+              nav.setCurrentView('multiConfirm');
             }}
           />
         )}
 
-        {/* ── Scan Label Flow ───────────────────────────────────────────── */}
-        {currentView === 'scanLabel' && (
+        {nav.currentView === 'scanLabel' && (
           <ScanLabelView
-            onClose={() => setCurrentView('dashboard')}
+            onClose={() => nav.setCurrentView('dashboard')}
             onComplete={(data, source, uri) => {
-              setScannedLabelData(data);
-              setLabelScanSource(source);
-              setCapturedImageUri(uri || null);
-              setCurrentFlow('label');
-              setCurrentView('labelResult');
+              nav.setScannedLabelData(data);
+              nav.setLabelScanSource(source);
+              nav.setCapturedImageUri(uri || null);
+              nav.setCurrentFlow('label');
+              nav.setCurrentView('labelResult');
             }}
           />
         )}
 
-        {currentView === 'labelResult' && scannedLabelData && (
+        {nav.currentView === 'labelResult' && nav.scannedLabelData && (
           <LabelResultView
-            initialData={scannedLabelData}
-            capturedImage={capturedImageUri ?? undefined}
+            initialData={nav.scannedLabelData}
+            capturedImage={nav.capturedImageUri ?? undefined}
             onBack={() => {
-              setScannedLabelData(null);
-              setCapturedImageUri(null);
-              setCurrentView('scanLabel');
+              nav.setScannedLabelData(null);
+              nav.setCapturedImageUri(null);
+              nav.setCurrentView('scanLabel');
             }}
             onConfirm={handleConfirmLabel}
           />
         )}
 
-        {currentView === 'trends' && (
+        {nav.currentView === 'trends' && (
           <TrendsView
             onLogMeal={() => {
-              setCurrentFlow('manual');
-              setCurrentView('search');
+              nav.setCurrentFlow('manual');
+              nav.setCurrentView('search');
             }}
           />
         )}
 
-        {currentView === 'history' && (
+        {nav.currentView === 'history' && (
           <HistoryView
             onBack={() => {
-              setCurrentView('dashboard');
-              setActiveTab('home');
+              nav.setCurrentView('dashboard');
+              nav.setActiveTab('home');
             }}
             onLogMeal={() => {
-              setCurrentFlow('manual');
-              setCurrentView('search');
+              nav.setCurrentFlow('manual');
+              nav.setCurrentView('search');
             }}
             onOpenMealDetail={(id: string) => {
-              setSelectedMealId(id);
-              setCurrentView('mealDetail');
+              nav.setSelectedMealId(id);
+              nav.setCurrentView('mealDetail');
             }}
             onOpenDayDetail={(date: string) => {
-              setSelectedDate(date);
-              setCurrentView('dayDetail');
+              nav.setSelectedDate(date);
+              nav.setCurrentView('dayDetail');
             }}
           />
         )}
 
-        {currentView === 'mealDetail' && selectedMealId && (
+        {nav.currentView === 'mealDetail' && nav.selectedMealId && (
           <MealDetailView
-            mealId={selectedMealId}
+            mealId={nav.selectedMealId}
             onBack={() => {
-              setCurrentView('history');
-              setActiveTab('history');
+              nav.setCurrentView('history');
+              nav.setActiveTab('history');
             }}
           />
         )}
 
-        {currentView === 'dayDetail' && selectedDate && (
+        {nav.currentView === 'dayDetail' && nav.selectedDate && (
           <DayDetailView
-            initialDate={selectedDate}
+            initialDate={nav.selectedDate}
             onBack={() => {
-              setCurrentView('history');
-              setActiveTab('history');
+              nav.setCurrentView('history');
+              nav.setActiveTab('history');
             }}
             onOpenMealDetail={(id: string) => {
-              setSelectedMealId(id);
-              setCurrentView('mealDetail');
+              nav.setSelectedMealId(id);
+              nav.setCurrentView('mealDetail');
             }}
           />
         )}
 
-        {currentView === 'profile' && (
+        {nav.currentView === 'profile' && (
           <ProfileView
             onBack={() => {
-              setCurrentView('dashboard');
-              setActiveTab('home');
+              nav.setCurrentView('dashboard');
+              nav.setActiveTab('home');
             }}
             onLogout={handleLogout}
           />
         )}
 
-        {['dashboard', 'history', 'trends', 'profile'].includes(currentView) && (
+        {['dashboard', 'history', 'trends', 'profile'].includes(nav.currentView) && (
           <BottomNav
-            activeTab={activeTab}
+            activeTab={nav.activeTab}
             setActiveTab={(tab) => {
-              setActiveTab(tab);
-              if (tab === 'home') setCurrentView('dashboard');
-              else if (tab === 'history') setCurrentView('history');
-              else if (tab === 'trends') setCurrentView('trends');
-              else if (tab === 'profile') setCurrentView('profile');
+              nav.setActiveTab(tab);
+              if (tab === 'home') nav.setCurrentView('dashboard');
+              else if (tab === 'history') nav.setCurrentView('history');
+              else if (tab === 'trends') nav.setCurrentView('trends');
+              else if (tab === 'profile') nav.setCurrentView('profile');
             }}
           />
         )}
@@ -1062,11 +886,12 @@ function AppShell() {
   );
 }
 
-// ─── Root Component ───────────────────────────────────────────────────────────
-
 export default function App() {
   return (
-    <QueryClientProvider client={queryClient}>
+    <PersistQueryClientProvider
+      client={queryClient}
+      persistOptions={{ persister: asyncStoragePersister }}
+    >
       <SessionProvider>
         <SafeAreaProvider>
           <GestureHandlerRootView style={{ flex: 1 }}>
@@ -1074,6 +899,6 @@ export default function App() {
           </GestureHandlerRootView>
         </SafeAreaProvider>
       </SessionProvider>
-    </QueryClientProvider>
+    </PersistQueryClientProvider>
   );
 }

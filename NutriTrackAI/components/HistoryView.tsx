@@ -21,6 +21,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GestureDetector } from "react-native-gesture-handler";
 import { ImageWithFallback } from "./ImageWithFallback";
+import { getFoodCategoryUri } from "../lib/foodVisuals";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase, useSession } from "../lib/supabase";
 import {
@@ -207,11 +208,11 @@ export function HistoryView({
       const rawType = String(meal.meal_type || "snack").toLowerCase();
       const displayType = rawType.charAt(0).toUpperCase() + rawType.slice(1);
       let representativeName = displayType;
-      const repImage = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&q=80";
 
       if (meal.meal_items && meal.meal_items.length > 0) {
         representativeName = meal.meal_items.map((i: any) => i.food_name).join(", ");
       }
+      const repImage = getFoodCategoryUri(representativeName);
 
       const timeStr = new Date(meal.logged_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 

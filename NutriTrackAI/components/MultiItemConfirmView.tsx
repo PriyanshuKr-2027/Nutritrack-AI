@@ -1,13 +1,20 @@
-import React, { useState } from "react";
-import { View, Text, Pressable, ScrollView, Platform, StyleSheet } from "react-native";
-import { Feather } from "@expo/vector-icons";
-import Animated, { FadeIn, FadeOut, Layout } from "react-native-reanimated";
-import Slider from "@react-native-community/slider";
-import { ImageWithFallback } from "./ImageWithFallback";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { TABULAR_NUMS, hapticSelection } from "../lib/motion";
-import type { FoodItem } from "../lib/nutritionLookup";
-import type { CachedMealPattern } from "../lib/mealCache";
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  Pressable,
+  ScrollView,
+  TextInput,
+  Platform,
+} from 'react-native';
+import { Feather } from '@expo/vector-icons';
+import Animated, { FadeIn, FadeOut, Layout } from 'react-native-reanimated';
+import Slider from '@react-native-community/slider';
+import { ImageWithFallback } from './ImageWithFallback';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { TABULAR_NUMS, hapticSelection, hapticLight } from '../lib/motion';
+import type { FoodItem } from '../lib/nutritionLookup';
+import type { CachedMealPattern } from '../lib/mealCache';
 
 export type { FoodItem };
 
@@ -17,8 +24,11 @@ interface MultiItemConfirmViewProps {
   initialItems: FoodItem[];
   capturedImage?: string;
   onAddItem?: () => void;
+  onReplaceItem?: (itemId: string) => void;
   cacheMatch?: CachedMealPattern | null;
 }
+
+type InputMode = 'serving' | 'grams';
 
 export function MultiItemConfirmView({
   onBack,
@@ -26,34 +36,81 @@ export function MultiItemConfirmView({
   initialItems,
   capturedImage,
   onAddItem,
+  onReplaceItem,
   cacheMatch,
 }: MultiItemConfirmViewProps) {
   const [items, setItems] = useState<FoodItem[]>(initialItems);
   const [showCache, setShowCache] = useState<boolean>(!!cacheMatch);
+  const [itemModes, setItemModes] = useState<Record<string, InputMode>>({});
+  const [gramInputs, setGramInputs] = useState<Record<string, string>>({});
   const insets = useSafeAreaInsets();
 
   React.useEffect(() => {
     setItems(initialItems);
   }, [initialItems]);
 
+  const recalcFromWeight = (item: FoodItem, nextQty: number, nextUnitWeight = item.defaultWeight): FoodItem => {
+    const totalGrams = nextUnitWeight * nextQty;
+    const calories = Math.round((totalGrams / 100) * item.calories_per_100g);
+    const caloriesPerUnit = Math.round((nextUnitWeight / 100) * item.calories_per_100g);
+    return {
+      ...item,
+      quantity: nextQty,
+      defaultWeight: nextUnitWeight,
+      calories,
+      caloriesPerUnit,
+      unit:
+        item.servingUnit && item.servingUnit !== 'g'
+          ? `${nextQty} ${item.servingUnit} (${Math.round(totalGrams)}g)`
+          : `${Math.round(totalGrams)}g`,
+    };
+  };
+
   const handleQuantityChange = (id: string, newQuantity: number) => {
-    const rounded = Math.round(newQuantity * 2) / 2;
-    if (rounded < 0.5) return;
+    const clamped = Math.min(20, Math.max(0.5, Math.round(newQuantity * 2) / 2));
     setItems((prevItems) => {
       const target = prevItems.find((i) => i.id === id);
-      if (target && target.quantity !== rounded) {
+      if (target && target.quantity !== clamped) {
         hapticSelection();
       }
       return prevItems.map((item) =>
-        item.id === id
-          ? {
-              ...item,
-              quantity: rounded,
-              calories: Math.round(((item.defaultWeight * rounded) / 100) * item.calories_per_100g),
-            }
-          : item
+        item.id === id ? recalcFromWeight(item, clamped) : item,
       );
     });
+  };
+
+  const handleGramChange = (id: string, rawText: string) => {
+    setGramInputs((prev) => ({ ...prev, [id]: rawText }));
+    const grams = parseFloat(rawText);
+    if (!Number.isFinite(grams) || grams <= 0 || grams > 5000) return;
+
+    setItems((prevItems) =>
+      prevItems.map((item) => {
+        if (item.id !== id) return item;
+        const nextQty = Math.max(
+          0.1,
+          Math.round((grams / Math.max(1, item.defaultWeight)) * 10) / 10,
+        );
+        const calories = Math.round((grams / 100) * item.calories_per_100g);
+        return {
+          ...item,
+          quantity: nextQty,
+          calories,
+          unit: `${Math.round(grams)}g`,
+        };
+      }),
+    );
+  };
+
+  const toggleItemMode = (item: FoodItem) => {
+    hapticLight();
+    const current = itemModes[item.id] ?? 'serving';
+    const next: InputMode = current === 'serving' ? 'grams' : 'serving';
+    if (next === 'grams') {
+      const totalG = Math.round(item.defaultWeight * item.quantity);
+      setGramInputs((prev) => ({ ...prev, [item.id]: String(totalG) }));
+    }
+    setItemModes((prev) => ({ ...prev, [item.id]: next }));
   };
 
   const handleRemoveItem = (id: string) => {
@@ -61,36 +118,48 @@ export function MultiItemConfirmView({
   };
 
   const totalCalories = items.reduce((sum, item) => sum + item.calories, 0);
+  const totalProtein = Math.round(
+    items.reduce((sum, i) => sum + ((i.defaultWeight * i.quantity) / 100) * i.protein_per_100g, 0),
+  );
+  const totalCarbs = Math.round(
+    items.reduce((sum, i) => sum + ((i.defaultWeight * i.quantity) / 100) * i.carbs_per_100g, 0),
+  );
+  const totalFat = Math.round(
+    items.reduce((sum, i) => sum + ((i.defaultWeight * i.quantity) / 100) * i.fat_per_100g, 0),
+  );
+  const totalFiber = Math.round(
+    items.reduce((sum, i) => sum + ((i.defaultWeight * i.quantity) / 100) * (i.fiber_per_100g || 0), 0),
+  );
 
   if (showCache && cacheMatch) {
     const cachedCalories = cacheMatch.items.reduce((sum, item) => sum + item.calories, 0);
     return (
       <View className="flex-1 bg-black w-full justify-center items-center px-6">
-        <Animated.View 
+        <Animated.View
           entering={FadeIn.duration(300)}
           className="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 w-full items-center"
         >
           <View className="w-16 h-16 rounded-full bg-green-500/20 items-center justify-center mb-4">
             <Feather name="clock" size={32} color="#22c55e" />
           </View>
-          
+
           <Text className="text-xl font-bold text-white mb-2 text-center">
             Looks like your usual {cacheMatch.mealType || 'meal'}!
           </Text>
-          
+
           <View className="bg-zinc-950 w-full rounded-2xl p-4 my-4">
             {cacheMatch.items.map((item, idx) => (
               <View
                 key={item.id || idx}
-                className={`flex-row justify-between ${idx < cacheMatch.items.length - 1 ? "mb-2" : ""}`}
+                className={`flex-row justify-between ${idx < cacheMatch.items.length - 1 ? 'mb-2' : ''}`}
               >
                 <Text className="text-zinc-300 text-base">{item.quantity}x {item.name}</Text>
-                <Text className="text-zinc-500">{item.calories} kcal</Text>
+                <Text style={TABULAR_NUMS} className="text-zinc-500">{item.calories} kcal</Text>
               </View>
             ))}
             <View className="border-t border-zinc-800 mt-2 pt-2 flex-row justify-between">
               <Text className="text-white font-bold">Total</Text>
-              <Text className="text-green-400 font-bold">{cachedCalories} kcal</Text>
+              <Text style={TABULAR_NUMS} className="text-green-400 font-bold">{cachedCalories} kcal</Text>
             </View>
           </View>
 
@@ -102,10 +171,7 @@ export function MultiItemConfirmView({
             <Text className="text-black font-bold text-lg">Yes, save this!</Text>
           </Pressable>
 
-          <Pressable
-            onPress={() => setShowCache(false)}
-            className="py-3"
-          >
+          <Pressable onPress={() => setShowCache(false)} className="py-3">
             <Text className="text-zinc-400 font-medium">Not quite →</Text>
           </Pressable>
         </Animated.View>
@@ -122,9 +188,7 @@ export function MultiItemConfirmView({
       >
         <Pressable
           onPress={onBack}
-          style={({ pressed }) => [
-            { transform: [{ scale: pressed ? 0.9 : 1 }] },
-          ]}
+          style={({ pressed }) => [{ transform: [{ scale: pressed ? 0.9 : 1 }] }]}
           className="w-10 h-10 rounded-full bg-zinc-900 items-center justify-center"
         >
           <Feather name="arrow-left" size={20} color="white" />
@@ -140,26 +204,24 @@ export function MultiItemConfirmView({
         className="flex-1 px-6"
         contentContainerStyle={{ paddingBottom: 160 }}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
-        {/* Captured Photo Preview (if available) */}
         {capturedImage && (
           <View className="mt-6 mb-6">
             <View className="w-full h-48 rounded-3xl overflow-hidden border-2 border-zinc-800 bg-zinc-900">
               <ImageWithFallback
                 source={{ uri: capturedImage }}
-                style={{ width: "100%", height: "100%", resizeMode: "cover" }}
+                style={{ width: '100%', height: '100%', resizeMode: 'cover' }}
               />
             </View>
           </View>
         )}
 
-        {/* Total Calories Card */}
+        {/* Total Meal Summary Card */}
         <View className="bg-green-500/10 border border-green-500/30 rounded-3xl p-6 mb-6 mt-4">
           <View className="flex-row items-center justify-between">
             <View>
-              <Text className="text-sm text-green-400 font-medium mb-1">
-                Total Meal
-              </Text>
+              <Text className="text-sm text-green-400 font-medium mb-1">Total Meal</Text>
               <Text
                 style={[TABULAR_NUMS, { letterSpacing: -1, lineHeight: 42 }]}
                 className="text-4xl font-bold text-white"
@@ -167,16 +229,21 @@ export function MultiItemConfirmView({
                 {totalCalories}
               </Text>
             </View>
-            <View>
+            <View className="items-end">
               <Text className="text-xs text-green-400 font-medium uppercase tracking-wider">
                 kcal
               </Text>
+              <Text className="text-xs text-green-400/80 mt-1">
+                {items.length} item{items.length !== 1 ? 's' : ''}
+              </Text>
             </View>
           </View>
-          <View className="mt-4 pt-4 border-t border-green-500/20">
-            <Text className="text-xs text-green-400/80">
-              {items.length} item{items.length !== 1 ? "s" : ""} detected
-            </Text>
+
+          <View className="mt-4 pt-4 border-t border-green-500/20 flex-row justify-between">
+            <Text style={TABULAR_NUMS} className="text-xs text-cyan-300 font-medium">P: {totalProtein}g</Text>
+            <Text style={TABULAR_NUMS} className="text-xs text-yellow-300 font-medium">C: {totalCarbs}g</Text>
+            <Text style={TABULAR_NUMS} className="text-xs text-blue-300 font-medium">F: {totalFat}g</Text>
+            <Text style={TABULAR_NUMS} className="text-xs text-emerald-300 font-medium">Fib: {totalFiber}g</Text>
           </View>
         </View>
 
@@ -186,102 +253,171 @@ export function MultiItemConfirmView({
             Detected Foods
           </Text>
 
-          {items.map((item) => (
-            <Animated.View
-              key={item.id}
-              layout={Layout.duration(220)}
-              entering={FadeIn.duration(220)}
-              exiting={FadeOut.duration(180)}
-              className="bg-zinc-900 border border-zinc-800 rounded-3xl p-5 relative overflow-hidden mb-4"
-            >
-              {/* Delete Button */}
-              <Pressable
-                onPress={() => handleRemoveItem(item.id)}
-                style={({ pressed }) => [
-                  { opacity: pressed ? 0.6 : 1 },
-                ]}
-                className="absolute top-4 right-4 w-8 h-8 rounded-full bg-zinc-800 items-center justify-center z-10"
+          {items.map((item) => {
+            const mode = itemModes[item.id] ?? 'serving';
+            const totalGrams = Math.round(item.defaultWeight * item.quantity);
+            const unitLabel = item.servingUnit && item.servingUnit !== 'g' ? item.servingUnit : 'serving';
+
+            return (
+              <Animated.View
+                key={item.id}
+                layout={Layout.duration(220)}
+                entering={FadeIn.duration(220)}
+                exiting={FadeOut.duration(180)}
+                className="bg-zinc-900 border border-zinc-800 rounded-3xl p-5 relative overflow-hidden mb-4"
               >
-                <Feather name="trash-2" size={16} color="#71717a" />
-              </Pressable>
-
-              {/* Item Header */}
-              <View className="flex-row items-center gap-4 mb-4">
-                <View className="w-16 h-16 rounded-2xl overflow-hidden bg-zinc-800 border border-zinc-700">
-                  <ImageWithFallback
-                    source={{ uri: item.image }}
-                    style={{ width: "100%", height: "100%", resizeMode: "cover" }}
-                  />
+                {/* Top-right Swap + Delete */}
+                <View className="absolute top-4 right-4 flex-row gap-2 z-10">
+                  {onReplaceItem && (
+                    <Pressable
+                      onPress={() => {
+                        hapticLight();
+                        onReplaceItem(item.id);
+                      }}
+                      hitSlop={6}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Replace ${item.name}`}
+                      style={({ pressed }) => [{ opacity: pressed ? 0.6 : 1 }]}
+                      className="w-8 h-8 rounded-full bg-zinc-800 border border-zinc-700 items-center justify-center"
+                    >
+                      <Feather name="refresh-cw" size={14} color="#a1a1aa" />
+                    </Pressable>
+                  )}
+                  <Pressable
+                    onPress={() => handleRemoveItem(item.id)}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${item.name}`}
+                    style={({ pressed }) => [{ opacity: pressed ? 0.6 : 1 }]}
+                    className="w-8 h-8 rounded-full bg-zinc-800 items-center justify-center"
+                  >
+                    <Feather name="trash-2" size={15} color="#71717a" />
+                  </Pressable>
                 </View>
-                <View className="flex-1 pr-8">
-                  <View className="flex-row items-center gap-2 flex-wrap mb-1">
-                    <Text className="font-semibold text-base text-white">
-                      {item.name}
-                    </Text>
-                    {item.food_source === "ai_generated" && (
-                      <View className="bg-amber-500/15 border border-amber-500/40 rounded-full px-2 py-0.5 flex-row items-center gap-1">
-                        <Feather name="cpu" size={10} color="#f59e0b" />
-                        <Text className="text-[10px] font-medium text-amber-400">
-                          AI-estimated
-                        </Text>
-                      </View>
-                    )}
+
+                {/* Item Header */}
+                <View className="flex-row items-center gap-4 mb-4">
+                  <View className="w-16 h-16 rounded-2xl overflow-hidden bg-zinc-800 border border-zinc-700">
+                    <ImageWithFallback
+                      source={{ uri: item.image }}
+                      foodName={item.name}
+                      style={{ width: '100%', height: '100%', resizeMode: 'cover' }}
+                    />
                   </View>
-                  <Text className="text-sm text-zinc-500">{item.unit}</Text>
+                  <View className="flex-1 pr-20">
+                    <View className="flex-row items-center gap-2 flex-wrap mb-1">
+                      <Text className="font-semibold text-base text-white">{item.name}</Text>
+                      {item.food_source === 'ai_generated' && (
+                        <View className="bg-amber-500/15 border border-amber-500/40 rounded-full px-2 py-0.5 flex-row items-center gap-1">
+                          <Feather name="cpu" size={10} color="#f59e0b" />
+                          <Text className="text-[10px] font-medium text-amber-400">
+                            AI-estimated
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                    <Text className="text-xs text-zinc-400">
+                      {item.unit} • {totalGrams}g total
+                    </Text>
+                  </View>
                 </View>
-              </View>
 
-              {/* Portion Slider */}
-              <View className="mb-3">
+                {/* Unit Toggle Pill */}
                 <View className="flex-row items-center justify-between mb-3">
-                  <Text className="text-xs text-zinc-500 uppercase tracking-wider font-medium">
-                    Quantity
-                  </Text>
-                  <Text style={TABULAR_NUMS} className="text-lg font-bold text-green-400">
-                    {item.quantity}
-                  </Text>
-                </View>
-                <Slider
-                  style={{ width: "100%", height: 40 }}
-                  minimumValue={0.5}
-                  maximumValue={10}
-                  step={0.5}
-                  value={item.quantity}
-                  onValueChange={(val) => handleQuantityChange(item.id, val)}
-                  minimumTrackTintColor="#22c55e"
-                  maximumTrackTintColor="#27272a"
-                  thumbTintColor="#22c55e"
-                />
-              </View>
+                  <View className="flex-row bg-zinc-950 rounded-full p-1 border border-zinc-800">
+                    <Pressable
+                      onPress={() => mode !== 'serving' && toggleItemMode(item)}
+                      className={`px-3 py-1 rounded-full ${mode === 'serving' ? 'bg-zinc-800' : ''}`}
+                    >
+                      <Text className={`text-xs font-medium capitalize ${mode === 'serving' ? 'text-white' : 'text-zinc-500'}`}>
+                        {unitLabel}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => mode !== 'grams' && toggleItemMode(item)}
+                      className={`px-3 py-1 rounded-full ${mode === 'grams' ? 'bg-zinc-800' : ''}`}
+                    >
+                      <Text className={`text-xs font-medium ${mode === 'grams' ? 'text-white' : 'text-zinc-500'}`}>
+                        Grams (g)
+                      </Text>
+                    </Pressable>
+                  </View>
 
-              {/* Calories Display */}
-              <View className="flex-row items-center justify-between pt-3 border-t border-zinc-800">
-                <Text className="text-xs text-zinc-500 uppercase tracking-wider">
-                  Calories
-                </Text>
-                <View className="flex-row items-baseline gap-1">
-                  <Text style={TABULAR_NUMS} className="text-xl font-bold text-white">
-                    {item.calories}
-                  </Text>
-                  <Text className="text-sm text-zinc-500">kcal</Text>
+                  {mode === 'serving' && (
+                    <View className="flex-row items-center gap-2">
+                      <Pressable
+                        onPress={() => handleQuantityChange(item.id, item.quantity - 0.5)}
+                        disabled={item.quantity <= 0.5}
+                        className="w-8 h-8 rounded-full bg-zinc-800 border border-zinc-700 items-center justify-center"
+                      >
+                        <Feather name="minus" size={14} color={item.quantity <= 0.5 ? '#52525b' : 'white'} />
+                      </Pressable>
+                      <Text style={TABULAR_NUMS} className="text-base font-bold text-green-400 min-w-[34px] text-center">
+                        {item.quantity}
+                      </Text>
+                      <Pressable
+                        onPress={() => handleQuantityChange(item.id, item.quantity + 0.5)}
+                        className="w-8 h-8 rounded-full bg-zinc-800 border border-zinc-700 items-center justify-center"
+                      >
+                        <Feather name="plus" size={14} color="white" />
+                      </Pressable>
+                    </View>
+                  )}
                 </View>
-              </View>
-            </Animated.View>
-          ))}
+
+                {/* Serving Slider OR Direct Gram Input */}
+                {mode === 'serving' ? (
+                  <View className="mb-2">
+                    <Slider
+                      style={{ width: '100%', height: 38 }}
+                      minimumValue={0.5}
+                      maximumValue={10}
+                      step={0.5}
+                      value={Math.min(10, Math.max(0.5, item.quantity))}
+                      onValueChange={(val) => handleQuantityChange(item.id, val)}
+                      minimumTrackTintColor="#22c55e"
+                      maximumTrackTintColor="#27272a"
+                      thumbTintColor="#22c55e"
+                    />
+                  </View>
+                ) : (
+                  <View className="mb-3 flex-row items-center gap-3">
+                    <TextInput
+                      value={gramInputs[item.id] ?? String(totalGrams)}
+                      onChangeText={(txt) => handleGramChange(item.id, txt)}
+                      keyboardType="decimal-pad"
+                      placeholder="100"
+                      placeholderTextColor="#52525b"
+                      className="flex-1 bg-zinc-950 border border-zinc-700 rounded-2xl px-4 py-2.5 text-white font-bold text-base"
+                      style={TABULAR_NUMS}
+                    />
+                    <Text className="text-sm text-zinc-400 font-medium">grams</Text>
+                  </View>
+                )}
+
+                {/* Calories Display */}
+                <View className="flex-row items-center justify-between pt-3 border-t border-zinc-800">
+                  <Text className="text-xs text-zinc-500 uppercase tracking-wider">Calories</Text>
+                  <View className="flex-row items-baseline gap-1">
+                    <Text style={TABULAR_NUMS} className="text-xl font-bold text-white">
+                      {item.calories}
+                    </Text>
+                    <Text className="text-sm text-zinc-500">kcal</Text>
+                  </View>
+                </View>
+              </Animated.View>
+            );
+          })}
         </View>
 
         {/* Add Another Item Button */}
         <Pressable
           onPress={onAddItem}
-          style={({ pressed }) => [
-            { transform: [{ scale: pressed ? 0.98 : 1 }] },
-          ]}
+          style={({ pressed }) => [{ transform: [{ scale: pressed ? 0.98 : 1 }] }]}
           className="w-full py-4 mb-4 border-2 border-dashed border-zinc-800 rounded-3xl items-center justify-center flex-row gap-2"
         >
           <Feather name="plus" size={18} color="#71717a" />
-          <Text className="text-zinc-500 text-sm font-medium">
-            Add another item
-          </Text>
+          <Text className="text-zinc-500 text-sm font-medium">Add another item</Text>
         </Pressable>
       </ScrollView>
 
@@ -291,8 +427,8 @@ export function MultiItemConfirmView({
         style={{
           paddingBottom: Math.max(insets.bottom, 24),
           backgroundColor: Platform.select({
-            ios: "transparent",
-            android: "rgba(0,0,0,0.8)",
+            ios: 'transparent',
+            android: 'rgba(0,0,0,0.85)',
           }),
         }}
       >
@@ -302,7 +438,7 @@ export function MultiItemConfirmView({
           style={({ pressed }) => [
             {
               transform: [{ scale: pressed ? 0.98 : 1 }],
-              shadowColor: "#22c55e",
+              shadowColor: '#22c55e',
               shadowOffset: { width: 0, height: 4 },
               shadowOpacity: items.length === 0 ? 0 : 0.4,
               shadowRadius: 20,
@@ -310,12 +446,12 @@ export function MultiItemConfirmView({
             },
           ]}
           className={`w-full py-4 rounded-full items-center justify-center ${
-            items.length === 0 ? "bg-zinc-900" : "bg-green-500"
+            items.length === 0 ? 'bg-zinc-900' : 'bg-green-500'
           }`}
         >
           <Text
             className={`text-lg font-bold ${
-              items.length === 0 ? "text-zinc-600" : "text-black"
+              items.length === 0 ? 'text-zinc-600' : 'text-black'
             }`}
           >
             Confirm Meal ({totalCalories} kcal)

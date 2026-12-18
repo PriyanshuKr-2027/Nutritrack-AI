@@ -18,16 +18,18 @@ import { TABULAR_NUMS, hapticSelection } from "../lib/motion";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
-type MetricType = "calories" | "protein" | "carbs" | "fat";
+type MetricType = "calories" | "protein" | "carbs" | "fat" | "fiber";
 type PeriodType = "7days" | "30days";
 
 interface DailyPoint {
   dateKey: string;
   day: string;
+  fullLabel: string;
   calories: number;
   protein: number;
   carbs: number;
   fat: number;
+  fiber: number;
   logged: boolean;
 }
 
@@ -39,6 +41,7 @@ const METRIC_META: Record<
   protein: { label: "Protein", unit: "g", color: "#22d3ee", textClass: "text-cyan-400", lineClass: "bg-cyan-400" },
   carbs: { label: "Carbs", unit: "g", color: "#facc15", textClass: "text-yellow-400", lineClass: "bg-yellow-400" },
   fat: { label: "Fat", unit: "g", color: "#3b82f6", textClass: "text-blue-500", lineClass: "bg-blue-500" },
+  fiber: { label: "Fiber", unit: "g", color: "#34d399", textClass: "text-emerald-400", lineClass: "bg-emerald-400" },
 };
 
 interface TrendsViewProps {
@@ -50,6 +53,7 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
   const { user } = useSession();
   const [selectedPeriod, setSelectedPeriod] = useState<PeriodType>("7days");
   const [selectedMetric, setSelectedMetric] = useState<MetricType>("calories");
+  const [inspectedIndex, setInspectedIndex] = useState<number | null>(null);
 
   const numDays = selectedPeriod === "7days" ? 7 : 30;
 
@@ -61,49 +65,77 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
       const startStr = shiftLocalDate(todayStr, -(numDays - 1));
       const { startIso } = getLocalDayRangeUtc(startStr);
       const { endIso } = getLocalDayRangeUtc(todayStr);
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
-      const [{ data: profile }, { data: meals, error: mealsErr }] = await Promise.all([
+      const [{ data: profile }, summaryRes] = await Promise.all([
         supabase
           .from("profiles")
           .select("calorie_goal, protein_goal_g, carbs_goal_g, fat_goal_g")
           .eq("id", user!.id)
           .maybeSingle(),
-        supabase
+        supabase.rpc("get_daily_nutrition_summary", {
+          p_start: startIso,
+          p_end: endIso,
+          p_tz: tz,
+        }),
+      ]);
+
+      const byDay = new Map<
+        string,
+        { calories: number; protein: number; carbs: number; fat: number; fiber: number; logged: boolean }
+      >();
+      for (let i = 0; i < numDays; i++) {
+        const key = shiftLocalDate(startStr, i);
+        byDay.set(key, { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0, logged: false });
+      }
+
+      if (!summaryRes.error && Array.isArray(summaryRes.data)) {
+        for (const row of summaryRes.data as any[]) {
+          const bucket = byDay.get(row.day_key);
+          if (!bucket) continue;
+          bucket.calories = Number(row.calories || 0);
+          bucket.protein = Number(row.protein_g || 0);
+          bucket.carbs = Number(row.carbs_g || 0);
+          bucket.fat = Number(row.fat_g || 0);
+          bucket.fiber = Number(row.fiber_g || 0);
+          bucket.logged = Number(row.meal_count || 0) > 0;
+        }
+      } else {
+        if (summaryRes.error && summaryRes.error.code !== "PGRST202") {
+          throw summaryRes.error;
+        }
+        const { data: meals, error: mealsErr } = await supabase
           .from("meals")
           .select(`
-            id, logged_at, total_calories, total_protein_g, total_carbs_g, total_fat_g,
-            meal_items(calories, protein_g, carbs_g, fat_g)
+            id, logged_at, total_calories, total_protein_g, total_carbs_g, total_fat_g, total_fiber_g,
+            meal_items(calories, protein_g, carbs_g, fat_g, fiber_g)
           `)
           .eq("user_id", user!.id)
           .gte("logged_at", startIso)
           .lte("logged_at", endIso)
-          .order("logged_at", { ascending: true }),
-      ]);
+          .order("logged_at", { ascending: true });
 
-      if (mealsErr) throw mealsErr;
+        if (mealsErr) throw mealsErr;
 
-      const byDay = new Map<string, { calories: number; protein: number; carbs: number; fat: number; logged: boolean }>();
-      for (let i = 0; i < numDays; i++) {
-        const key = shiftLocalDate(startStr, i);
-        byDay.set(key, { calories: 0, protein: 0, carbs: 0, fat: 0, logged: false });
-      }
+        for (const m of meals || []) {
+          const key = getLocalDateKeyFromIso(m.logged_at);
+          const bucket = byDay.get(key);
+          if (!bucket) continue;
 
-      for (const m of meals || []) {
-        const key = getLocalDateKeyFromIso(m.logged_at);
-        const bucket = byDay.get(key);
-        if (!bucket) continue;
+          const items = Array.isArray((m as any).meal_items) ? (m as any).meal_items : [];
+          const sumCal = items.reduce((s: number, i: any) => s + Number(i.calories || 0), 0);
+          const sumPro = items.reduce((s: number, i: any) => s + Number(i.protein_g || 0), 0);
+          const sumCarb = items.reduce((s: number, i: any) => s + Number(i.carbs_g || 0), 0);
+          const sumFat = items.reduce((s: number, i: any) => s + Number(i.fat_g || 0), 0);
+          const sumFib = items.reduce((s: number, i: any) => s + Number(i.fiber_g || 0), 0);
 
-        const items = Array.isArray((m as any).meal_items) ? (m as any).meal_items : [];
-        const sumCal = items.reduce((s: number, i: any) => s + Number(i.calories || 0), 0);
-        const sumPro = items.reduce((s: number, i: any) => s + Number(i.protein_g || 0), 0);
-        const sumCarb = items.reduce((s: number, i: any) => s + Number(i.carbs_g || 0), 0);
-        const sumFat = items.reduce((s: number, i: any) => s + Number(i.fat_g || 0), 0);
-
-        bucket.calories += Number(m.total_calories || 0) || sumCal;
-        bucket.protein += Number(m.total_protein_g || 0) || sumPro;
-        bucket.carbs += Number(m.total_carbs_g || 0) || sumCarb;
-        bucket.fat += Number(m.total_fat_g || 0) || sumFat;
-        bucket.logged = true;
+          bucket.calories += Number(m.total_calories || 0) || sumCal;
+          bucket.protein += Number(m.total_protein_g || 0) || sumPro;
+          bucket.carbs += Number(m.total_carbs_g || 0) || sumCarb;
+          bucket.fat += Number(m.total_fat_g || 0) || sumFat;
+          bucket.fiber += Number((m as any).total_fiber_g || 0) || sumFib;
+          bucket.logged = true;
+        }
       }
 
       const points: DailyPoint[] = Array.from(byDay.entries()).map(([dateKey, vals]) => {
@@ -114,10 +146,12 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
             numDays === 7
               ? d.toLocaleDateString("en-US", { weekday: "short" })
               : String(d.getDate()),
+          fullLabel: d.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
           calories: Math.round(vals.calories),
           protein: Math.round(vals.protein),
           carbs: Math.round(vals.carbs),
           fat: Math.round(vals.fat),
+          fiber: Math.round(vals.fiber),
           logged: vals.logged,
         };
       });
@@ -129,6 +163,7 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
           protein: profile?.protein_goal_g || 150,
           carbs: profile?.carbs_goal_g || 200,
           fat: profile?.fat_goal_g || 65,
+          fiber: 30,
         },
       };
     },
@@ -148,11 +183,16 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
   const average = hasData
     ? Math.round(loggedValues.reduce((sum, v) => sum + v, 0) / loggedValues.length)
     : 0;
+  const avgFiber = hasData
+    ? Math.round(loggedPoints.reduce((sum, p) => sum + p.fiber, 0) / loggedPoints.length)
+    : 0;
+
   const goalsAchieved = loggedValues.filter((v) =>
-    selectedMetric === "protein" ? v >= goalValue * 0.9 : v <= goalValue * 1.05
+    selectedMetric === "protein" || selectedMetric === "fiber"
+      ? v >= goalValue * 0.9
+      : v <= goalValue * 1.05
   ).length;
 
-  // Trend delta: second half vs first half average across logged days
   const deltaPct = useMemo(() => {
     if (loggedValues.length < 2) return null;
     const mid = Math.floor(loggedValues.length / 2);
@@ -164,7 +204,6 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
     return Math.round(((secondAvg - firstAvg) / firstAvg) * 1000) / 10;
   }, [loggedValues]);
 
-  // Chart dimensions
   const chartWidth = Math.max(240, SCREEN_WIDTH - 48);
   const chartHeight = 250;
   const padding = { top: 32, right: 42, bottom: 36, left: 42 };
@@ -206,6 +245,22 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
     return `${generateSmoothPath()} L ${innerWidth} ${innerHeight} L 0 ${innerHeight} Z`;
   };
 
+  const handleScrubAt = (locationX: number) => {
+    if (points.length === 0) return;
+    const relX = Math.max(0, Math.min(innerWidth, locationX - padding.left));
+    const idx =
+      points.length <= 1 ? 0 : Math.round((relX / innerWidth) * (points.length - 1));
+    if (idx !== inspectedIndex) {
+      hapticSelection();
+      setInspectedIndex(idx);
+    }
+  };
+
+  const inspectedPoint =
+    inspectedIndex !== null && inspectedIndex >= 0 && inspectedIndex < points.length
+      ? points[inspectedIndex]
+      : null;
+
   const goalLineY = yScale(goalValue);
 
   return (
@@ -228,7 +283,10 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
             <Pressable
               key={period}
               onPress={() => {
-                if (selectedPeriod !== period) hapticSelection();
+                if (selectedPeriod !== period) {
+                  hapticSelection();
+                  setInspectedIndex(null);
+                }
                 setSelectedPeriod(period);
               }}
               accessibilityRole="button"
@@ -279,49 +337,64 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
           </View>
         ) : (
           <Animated.View entering={FadeIn.duration(400)} className="w-full">
-            {/* Average Section */}
+            {/* Hero Metric / Inspected Day Tooltip */}
             <View className="mb-6 flex-row items-start justify-between">
               <View>
                 <Text className="text-xs text-zinc-500 font-medium uppercase tracking-wider mb-2">
-                  Daily Average ({loggedPoints.length} logged day{loggedPoints.length !== 1 ? "s" : ""})
+                  {inspectedPoint
+                    ? `${inspectedPoint.fullLabel}${inspectedPoint.logged ? "" : " (No logs)"}`
+                    : `Daily Average (${loggedPoints.length} logged day${loggedPoints.length !== 1 ? "s" : ""})`}
                 </Text>
                 <View className="flex-row items-end gap-2">
                   <Text
                     style={[TABULAR_NUMS, { letterSpacing: -1, lineHeight: 52 }]}
                     className="text-5xl font-bold text-white"
                   >
-                    {average.toLocaleString()}
+                    {(inspectedPoint ? inspectedPoint[selectedMetric] : average).toLocaleString()}
                   </Text>
                   <Text className="text-zinc-500 text-base font-medium mb-1.5">
                     {meta.unit}
                   </Text>
                 </View>
               </View>
-              {deltaPct !== null && (
-                <View className="flex-row items-center gap-1.5 bg-zinc-800/80 px-3 py-1.5 rounded-full border border-zinc-700">
-                  <Feather
-                    name={deltaPct >= 0 ? "arrow-up-right" : "arrow-down-right"}
-                    size={14}
-                    color="#a1a1aa"
-                  />
-                  <Text className="text-xs text-zinc-400 font-medium">
-                    {deltaPct >= 0 ? "+" : ""}
-                    {deltaPct}%
-                  </Text>
-                </View>
+              {inspectedPoint ? (
+                <Pressable
+                  onPress={() => setInspectedIndex(null)}
+                  className="bg-zinc-800 border border-zinc-700 px-3 py-1.5 rounded-full flex-row items-center gap-1"
+                >
+                  <Text className="text-xs text-zinc-300 font-medium">Reset</Text>
+                  <Feather name="x" size={12} color="#d4d4d8" />
+                </Pressable>
+              ) : (
+                deltaPct !== null && (
+                  <View className="flex-row items-center gap-1.5 bg-zinc-800/80 px-3 py-1.5 rounded-full border border-zinc-700">
+                    <Feather
+                      name={deltaPct >= 0 ? "arrow-up-right" : "arrow-down-right"}
+                      size={14}
+                      color="#a1a1aa"
+                    />
+                    <Text className="text-xs text-zinc-400 font-medium">
+                      {deltaPct >= 0 ? "+" : ""}
+                      {deltaPct}%
+                    </Text>
+                  </View>
+                )
               )}
             </View>
 
-            {/* Metric Selector */}
-            <View className="flex-row items-center justify-between mb-8 pb-1 flex-wrap pl-1 mt-6 border-b border-zinc-900">
-              {(["calories", "protein", "carbs", "fat"] as MetricType[]).map((metric) => {
+            {/* Metric Selector (includes Fiber) */}
+            <View className="flex-row items-center justify-between mb-6 pb-1 pl-1 mt-4 border-b border-zinc-900">
+              {(["calories", "protein", "carbs", "fat", "fiber"] as MetricType[]).map((metric) => {
                 const isActive = selectedMetric === metric;
                 const m = METRIC_META[metric];
                 return (
                   <Pressable
                     key={metric}
                     onPress={() => {
-                      if (selectedMetric !== metric) hapticSelection();
+                      if (selectedMetric !== metric) {
+                        hapticSelection();
+                        setInspectedIndex(null);
+                      }
                       setSelectedMetric(metric);
                     }}
                     accessibilityRole="button"
@@ -339,8 +412,18 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
               })}
             </View>
 
-            {/* Chart */}
-            <View className="mb-6 bg-black" style={{ height: chartHeight + 10 }}>
+            {/* Interactive Chart */}
+            <Text className="text-[11px] text-zinc-600 mb-2">
+              Tap or drag along chart to inspect daily values
+            </Text>
+            <View
+              className="mb-6 bg-black"
+              style={{ height: chartHeight + 10 }}
+              onStartShouldSetResponder={() => true}
+              onMoveShouldSetResponder={() => true}
+              onResponderGrant={(e) => handleScrubAt(e.nativeEvent.locationX)}
+              onResponderMove={(e) => handleScrubAt(e.nativeEvent.locationX)}
+            >
               <Svg width={chartWidth} height={chartHeight}>
                 <Defs>
                   <LinearGradient id={`grad-${selectedMetric}`} x1="0%" y1="0%" x2="0%" y2="100%">
@@ -406,10 +489,33 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
                         key={d.dateKey}
                         cx={xScale(i)}
                         cy={yScale(d[selectedMetric])}
-                        r={d.logged ? 4 : 2}
+                        r={inspectedIndex === i ? 6 : d.logged ? 4 : 2}
                         fill={d.logged ? meta.color : "#3f3f46"}
                       />
                     ))}
+
+                  {inspectedPoint && inspectedIndex !== null && (
+                    <>
+                      <Line
+                        x1={xScale(inspectedIndex)}
+                        y1={0}
+                        x2={xScale(inspectedIndex)}
+                        y2={innerHeight}
+                        stroke={meta.color}
+                        strokeWidth={1}
+                        strokeDasharray="3 3"
+                        opacity={0.8}
+                      />
+                      <Circle
+                        cx={xScale(inspectedIndex)}
+                        cy={yScale(inspectedPoint[selectedMetric])}
+                        r={7}
+                        fill="#09090b"
+                        stroke={meta.color}
+                        strokeWidth={2.5}
+                      />
+                    </>
+                  )}
 
                   {points.map((d, i) => {
                     const show =
@@ -420,9 +526,9 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
                         key={d.dateKey}
                         x={xScale(i)}
                         y={innerHeight + 20}
-                        fill="#71717a"
+                        fill={inspectedIndex === i ? "#ffffff" : "#71717a"}
                         fontSize={11}
-                        fontWeight="500"
+                        fontWeight={inspectedIndex === i ? "700" : "500"}
                         textAnchor="middle"
                       >
                         {d.day}
@@ -434,7 +540,7 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
             </View>
 
             {/* Summary Stats */}
-            <View className="flex-row justify-between mb-8 w-full border-t border-zinc-900 pt-6">
+            <View className="flex-row justify-between mb-6 w-full border-t border-zinc-900 pt-6">
               <View className="flex-1 items-start">
                 <Text className="text-[10px] text-zinc-600 uppercase tracking-widest font-semibold mb-1">
                   Highest
@@ -454,7 +560,7 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
             </View>
 
             {/* Goal Achievement */}
-            <View className="bg-zinc-900/50 rounded-2xl p-4 flex-row items-center border border-zinc-800">
+            <View className="bg-zinc-900/50 rounded-2xl p-4 flex-row items-center border border-zinc-800 mb-3">
               <View className="w-8 h-8 rounded-full bg-green-500/20 items-center justify-center mr-4 border border-green-500/30">
                 <Feather name="check" size={16} color="#22c55e" />
               </View>
@@ -466,6 +572,26 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
                   </Text>{" "}
                   logged day{loggedPoints.length !== 1 ? "s" : ""} (target {goalValue.toLocaleString()} {meta.unit})
                 </Text>
+              </View>
+            </View>
+
+            {/* Daily Fiber Summary Card */}
+            <View className="bg-emerald-500/10 rounded-2xl p-4 flex-row items-center justify-between border border-emerald-500/25">
+              <View className="flex-1 pr-3">
+                <Text className="text-xs font-semibold text-emerald-400 uppercase tracking-wider mb-0.5">
+                  Daily Fiber Average
+                </Text>
+                <Text className="text-sm text-zinc-300">
+                  {avgFiber >= 25
+                    ? "On track for daily dietary fiber intake"
+                    : "Recommended daily benchmark: 25–30g"}
+                </Text>
+              </View>
+              <View className="items-end">
+                <Text style={TABULAR_NUMS} className="text-2xl font-bold text-white">
+                  {avgFiber}g
+                </Text>
+                <Text className="text-[10px] text-emerald-400 uppercase">/ day</Text>
               </View>
             </View>
           </Animated.View>

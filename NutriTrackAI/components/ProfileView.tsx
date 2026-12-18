@@ -64,6 +64,7 @@ import {
   validateGoalInput,
 } from "../lib/validation";
 import { PRIVACY_POLICY_URL } from "../lib/compliance";
+import { scheduleRemindersFromPrefs } from "../lib/notifications";
 import { MedicalDisclaimerModal } from "./MedicalDisclaimerModal";
 
 const { height: SCREEN_HEIGHT } = Dimensions.get("window");
@@ -777,11 +778,47 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
               <View className="pb-8">
                 {expandedSection === "notifications" && (
                   <View>
-                    <Text className="text-xs font-medium text-zinc-400 mb-3 uppercase tracking-wider">Notifications (saved on device)</Text>
+                    <Text className="text-xs font-medium text-zinc-400 mb-3 uppercase tracking-wider">Notifications</Text>
                     <View className="flex-col gap-2">
-                      <SettingToggle label="Daily Reminders" enabled={notificationSettings.dailyReminders} onToggle={(v: boolean) => { const next = {...notificationSettings, dailyReminders: v}; setNotificationSettings(next); persistPrefs({ notificationSettings: next }); }} />
-                      <SettingToggle label="Meal Logging Alerts" enabled={notificationSettings.mealAlerts} onToggle={(v: boolean) => { const next = {...notificationSettings, mealAlerts: v}; setNotificationSettings(next); persistPrefs({ notificationSettings: next }); }} />
-                      <SettingToggle label="Goal Progress Updates" enabled={notificationSettings.goalUpdates} onToggle={(v: boolean) => { const next = {...notificationSettings, goalUpdates: v}; setNotificationSettings(next); persistPrefs({ notificationSettings: next }); }} />
+                      <SettingToggle
+                        label="Daily Reminders"
+                        enabled={notificationSettings.dailyReminders}
+                        onToggle={async (v: boolean) => {
+                          const next = { ...notificationSettings, dailyReminders: v };
+                          setNotificationSettings(next);
+                          persistPrefs({ notificationSettings: next });
+                          const res = await scheduleRemindersFromPrefs(next, v);
+                          if (v && !res.granted) {
+                            Alert.alert("Notifications Disabled", "Enable notification permissions in system settings to receive reminders.");
+                          }
+                        }}
+                      />
+                      <SettingToggle
+                        label="Meal Logging Alerts"
+                        enabled={notificationSettings.mealAlerts}
+                        onToggle={async (v: boolean) => {
+                          const next = { ...notificationSettings, mealAlerts: v };
+                          setNotificationSettings(next);
+                          persistPrefs({ notificationSettings: next });
+                          const res = await scheduleRemindersFromPrefs(next, v);
+                          if (v && !res.granted) {
+                            Alert.alert("Notifications Disabled", "Enable notification permissions in system settings to receive alerts.");
+                          }
+                        }}
+                      />
+                      <SettingToggle
+                        label="Goal Progress Updates"
+                        enabled={notificationSettings.goalUpdates}
+                        onToggle={async (v: boolean) => {
+                          const next = { ...notificationSettings, goalUpdates: v };
+                          setNotificationSettings(next);
+                          persistPrefs({ notificationSettings: next });
+                          const res = await scheduleRemindersFromPrefs(next, v);
+                          if (v && !res.granted) {
+                            Alert.alert("Notifications Disabled", "Enable notification permissions in system settings to receive updates.");
+                          }
+                        }}
+                      />
                     </View>
                   </View>
                 )}

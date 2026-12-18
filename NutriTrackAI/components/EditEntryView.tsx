@@ -12,6 +12,7 @@ import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { FadeInUp } from "react-native-reanimated";
 import { ImageWithFallback } from "./ImageWithFallback";
+import { getFoodCategoryUri } from "../lib/foodVisuals";
 import { FoodItemData } from "./SearchFoodView";
 import { TABULAR_NUMS, hapticSelection } from "../lib/motion";
 
@@ -49,6 +50,7 @@ export interface EditEntryViewProps {
     calculatedProtein: number;
     calculatedCarbs: number;
     calculatedFat: number;
+    calculatedFiber: number;
   }) => void;
   onAddIngredient: () => void;
   initialData?: FoodItemData;
@@ -125,7 +127,7 @@ export function EditEntryView({
     ? grams
     : isSizeType
     ? (selectedSize === "Small" ? 150 : selectedSize === "Large" ? 350 : 250) * quantity
-    : 100 * quantity;
+    : initialWeightG * quantity;
 
   const effectiveQuantity = isWeightMode
     ? Math.max(0.01, Math.round((calculatedWeight / 100) * 100) / 100)
@@ -136,12 +138,14 @@ export function EditEntryView({
   const pPerG = (parseFloat(initialData.protein) || 0) / 100;
   const cPerG = (parseFloat(initialData.carbs) || 0) / 100;
   const fPerG = (parseFloat(initialData.fat) || 0) / 100;
+  const fibPerG = (parseFloat(initialData.fiber) || 0) / 100;
 
   // Live calculated macros
   const displayCalories = Math.round(calPerG * calculatedWeight);
   const displayProtein = Math.round(pPerG * calculatedWeight * 10) / 10;
   const displayCarbs = Math.round(cPerG * calculatedWeight * 10) / 10;
   const displayFat = Math.round(fPerG * calculatedWeight * 10) / 10;
+  const displayFiber = Math.round(fibPerG * calculatedWeight * 10) / 10;
 
   const handleConfirm = async () => {
     setIsSaving(true);
@@ -155,6 +159,7 @@ export function EditEntryView({
         calculatedProtein: displayProtein,
         calculatedCarbs: displayCarbs,
         calculatedFat: displayFat,
+        calculatedFiber: displayFiber,
       });
     } finally {
       setIsSaving(false);
@@ -211,7 +216,8 @@ export function EditEntryView({
         <View className="items-center justify-center mb-6 mt-2">
           <View className="w-40 h-40 rounded-full overflow-hidden border-2 border-zinc-800 bg-zinc-900 shadow-2xl">
              <ImageWithFallback
-                source={{ uri: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&q=80" }} // Placeholder
+                source={{ uri: getFoodCategoryUri(initialData.name) }}
+                foodName={initialData.name}
                 className="w-full h-full"
               />
           </View>

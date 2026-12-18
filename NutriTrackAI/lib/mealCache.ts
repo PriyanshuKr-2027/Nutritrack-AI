@@ -77,7 +77,7 @@ export async function syncMealPatterns(userId: string): Promise<void> {
         id,
         meal_type,
         logged_at,
-        meal_items ( id, food_name, calories, protein_g, carbs_g, fat_g, weight_g, quantity, food_source )
+        meal_items ( id, food_name, calories, protein_g, carbs_g, fat_g, fiber_g, weight_g, quantity, food_source )
       `)
       .eq('user_id', userId)
       .order('logged_at', { ascending: false })
@@ -123,6 +123,7 @@ export async function syncMealPatterns(userId: string): Promise<void> {
           const pPer100 = i.protein_g ? (i.protein_g / totalWeight) * 100 : 0;
           const cPer100 = i.carbs_g ? (i.carbs_g / totalWeight) * 100 : 0;
           const fPer100 = i.fat_g ? (i.fat_g / totalWeight) * 100 : 0;
+          const fibPer100 = i.fiber_g ? (i.fiber_g / totalWeight) * 100 : 0;
 
           const safeSource = VALID_FOOD_SOURCES.has(i.food_source)
             ? (i.food_source as FoodItem['food_source'])
@@ -139,10 +140,12 @@ export async function syncMealPatterns(userId: string): Promise<void> {
             calories: totalCalories,
             caloriesPerUnit,
             unit: `${Math.round(unitWeight)}g`,
+            servingUnit: 'g',
             calories_per_100g: calPer100,
             protein_per_100g: pPer100,
             carbs_per_100g: cPer100,
             fat_per_100g: fPer100,
+            fiber_per_100g: fibPer100,
             defaultWeight: unitWeight,
             food_source: safeSource,
           };
