@@ -3,7 +3,7 @@
 // onComplete receives the full FoodItem[] + transcript + meal_type for MultiItemConfirmView.
 
 import React, { useState, useEffect, useRef } from "react";
-import { View, Text, Pressable, StyleSheet } from "react-native";
+import { View, Text, Pressable, StyleSheet, Alert } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import Animated, {
   FadeIn,
@@ -13,6 +13,7 @@ import Animated, {
   Layout,
   useSharedValue,
   useAnimatedStyle,
+  useReducedMotion,
   withRepeat,
   withTiming,
   withSequence,
@@ -20,9 +21,15 @@ import Animated, {
   Easing,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { TABULAR_NUMS, hapticLight } from "../lib/motion";
 
 import { startRecording, RecorderHandle } from "../lib/voiceRecorder";
 import { detectFoodFromVoice } from "../lib/foodDetect";
+import {
+  MIC_PRIVACY_NOTICE,
+  hasSeenPrivacyNotice,
+  markPrivacyNoticeSeen,
+} from "../lib/compliance";
 import { ErrorModal } from "./ErrorModal";
 import type { FoodItem } from "../lib/nutritionLookup";
 
@@ -39,31 +46,40 @@ type RecordingState = "idle" | "recording" | "processing" | "complete" | "error"
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
 const WaveformBar = ({ index }: { index: number }) => {
-  const heightProgress = useSharedValue(20);
+  const reducedMotion = useReducedMotion();
+  const scaleY = useSharedValue(0.45);
   useEffect(() => {
-    heightProgress.value = withDelay(
+    if (reducedMotion) {
+      scaleY.value = 0.55;
+      return;
+    }
+    scaleY.value = withDelay(
       index * 100,
       withRepeat(
         withSequence(
-          withTiming(100, { duration: 400, easing: Easing.inOut(Easing.ease) }),
-          withTiming(40,  { duration: 200, easing: Easing.inOut(Easing.ease) }),
-          withTiming(80,  { duration: 200, easing: Easing.inOut(Easing.ease) }),
-          withTiming(30,  { duration: 400, easing: Easing.inOut(Easing.ease) })
+          withTiming(1, { duration: 400, easing: Easing.inOut(Easing.ease) }),
+          withTiming(0.4, { duration: 200, easing: Easing.inOut(Easing.ease) }),
+          withTiming(0.8, { duration: 200, easing: Easing.inOut(Easing.ease) }),
+          withTiming(0.3, { duration: 400, easing: Easing.inOut(Easing.ease) })
         ),
         -1,
         true
       )
     );
-  }, []);
-  const animStyle = useAnimatedStyle(() => ({ height: `${heightProgress.value}%` as any }));
-  return <Animated.View className="w-1.5 bg-green-500 rounded-full" style={animStyle} />;
+  }, [reducedMotion, index, scaleY]);
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [{ scaleY: scaleY.value }],
+  }));
+  return <Animated.View className="w-1.5 h-28 bg-green-500 rounded-full" style={animStyle} />;
 };
 
 const ProcessingSpinner = () => {
+  const reducedMotion = useReducedMotion();
   const rotation = useSharedValue(0);
   useEffect(() => {
+    if (reducedMotion) return;
     rotation.value = withRepeat(withTiming(360, { duration: 1000, easing: Easing.linear }), -1);
-  }, []);
+  }, [reducedMotion, rotation]);
   const animStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.value}deg` }] }));
   return <Animated.View style={[styles.spinner, animStyle]} className="w-16 h-16 rounded-full mx-auto mb-6" />;
 };
@@ -81,11 +97,12 @@ export function VoiceRecordView({ onClose, onComplete }: VoiceRecordViewProps) {
 
   const recorderRef = useRef<RecorderHandle | null>(null);
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
 
   // ── Pulse animation while recording ──────────────────────────────────────
   const pulseOpacity = useSharedValue(1);
   useEffect(() => {
-    if (state === "recording") {
+    if (state === "recording" && !reducedMotion) {
       pulseOpacity.value = withRepeat(
         withTiming(0.4, { duration: 800, easing: Easing.inOut(Easing.ease) }),
         -1, true
@@ -93,7 +110,7 @@ export function VoiceRecordView({ onClose, onComplete }: VoiceRecordViewProps) {
     } else {
       pulseOpacity.value = 1;
     }
-  }, [state]);
+  }, [state, reducedMotion, pulseOpacity]);
   const pulseStyle = useAnimatedStyle(() => ({ opacity: pulseOpacity.value }));
 
   // ── Recording timer ───────────────────────────────────────────────────────
@@ -131,28 +148,58 @@ export function VoiceRecordView({ onClose, onComplete }: VoiceRecordViewProps) {
 
   // ── Handlers ───────────────────────────────────────────────────────────────
 
-  const handleStartRecording = async () => {
+  const beginRecording = async () => {
     setRecordingTime(0);
     setTranscript("");
     setDetectedFoods([]);
     setErrorMsg("");
     try {
       const handle = await startRecording((uri) => {
-        // Auto-stop fired after 15 s
         recorderRef.current = null;
-        processAudio(uri);
+        if (uri) {
+          processAudio(uri);
+        } else {
+          setErrorMsg("Recording ended without audio. Please try again.");
+          setState("error");
+        }
       });
       recorderRef.current = handle;
+      hapticLight();
       setState("recording");
     } catch (err: any) {
-      setShowPermissionModal(true);
+      const msg = String(err?.message || "");
+      if (msg.toLowerCase().includes("permission")) {
+        setShowPermissionModal(true);
+      } else {
+        setErrorMsg(msg || "Could not start recording. Please try again.");
+        setState("error");
+      }
     }
+  };
+
+  const handleStartRecording = async () => {
+    const seen = await hasSeenPrivacyNotice("microphone");
+    if (!seen) {
+      Alert.alert("Microphone Privacy", MIC_PRIVACY_NOTICE, [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Continue",
+          onPress: async () => {
+            await markPrivacyNoticeSeen("microphone");
+            await beginRecording();
+          },
+        },
+      ]);
+      return;
+    }
+    await beginRecording();
   };
 
   const handleStopRecording = async () => {
     const handle = recorderRef.current;
     if (!handle) return;
     recorderRef.current = null;
+    hapticLight();
     const uri = await handle.stop();
     if (uri) {
       processAudio(uri);
@@ -179,7 +226,8 @@ export function VoiceRecordView({ onClose, onComplete }: VoiceRecordViewProps) {
     <View style={StyleSheet.absoluteFillObject} className="z-[180] bg-black">
       <ErrorModal
         visible={showPermissionModal}
-        type="camera"
+        type="microphone"
+        openSettings
         onClose={() => setShowPermissionModal(false)}
         onManualEntry={onClose}
       />
@@ -204,9 +252,9 @@ export function VoiceRecordView({ onClose, onComplete }: VoiceRecordViewProps) {
         {state === "idle" && (
           <Animated.View
             key="idle"
-            layout={Layout.springify().damping(20).stiffness(200)}
-            entering={FadeIn.springify().damping(20).stiffness(200)}
-            exiting={FadeOut.duration(200)}
+            layout={Layout.duration(220)}
+            entering={FadeIn.duration(220)}
+            exiting={FadeOut.duration(160)}
             className="items-center absolute"
           >
             <View className="mb-8 items-center">
@@ -239,9 +287,9 @@ export function VoiceRecordView({ onClose, onComplete }: VoiceRecordViewProps) {
         {state === "recording" && (
           <Animated.View
             key="recording"
-            layout={Layout.springify().damping(20).stiffness(200)}
-            entering={FadeIn.springify().damping(20).stiffness(200)}
-            exiting={FadeOut.duration(200)}
+            layout={Layout.duration(220)}
+            entering={FadeIn.duration(220)}
+            exiting={FadeOut.duration(160)}
             className="items-center absolute"
           >
             <View className="mb-8 flex-row items-center justify-center gap-2 h-32">
@@ -249,7 +297,7 @@ export function VoiceRecordView({ onClose, onComplete }: VoiceRecordViewProps) {
             </View>
 
             <View className="mb-8 items-center">
-              <Text className="text-4xl font-bold tabular-nums text-green-400 mb-2">
+              <Text style={[TABULAR_NUMS, { letterSpacing: -1 }]} className="text-4xl font-bold text-green-400 mb-2">
                 {formatTime(recordingTime)}
               </Text>
               <Animated.Text style={pulseStyle} className="text-zinc-400">
@@ -279,9 +327,9 @@ export function VoiceRecordView({ onClose, onComplete }: VoiceRecordViewProps) {
         {state === "processing" && (
           <Animated.View
             key="processing"
-            layout={Layout.springify().damping(20).stiffness(200)}
-            entering={FadeIn.springify().damping(20).stiffness(200)}
-            exiting={FadeOut.duration(200)}
+            layout={Layout.duration(220)}
+            entering={FadeIn.duration(220)}
+            exiting={FadeOut.duration(160)}
             className="items-center absolute"
           >
             <ProcessingSpinner />
@@ -295,8 +343,8 @@ export function VoiceRecordView({ onClose, onComplete }: VoiceRecordViewProps) {
         {state === "error" && (
           <Animated.View
             key="error"
-            entering={FadeIn.springify().damping(20).stiffness(200)}
-            exiting={FadeOut.duration(200)}
+            entering={FadeIn.duration(220)}
+            exiting={FadeOut.duration(160)}
             className="items-center absolute px-8 w-full max-w-md"
           >
             <View className="w-16 h-16 rounded-full bg-red-500/20 border-2 border-red-500 items-center justify-center mb-4">
@@ -317,8 +365,8 @@ export function VoiceRecordView({ onClose, onComplete }: VoiceRecordViewProps) {
         {state === "complete" && (
           <Animated.View
             key="complete"
-            layout={Layout.springify().damping(20).stiffness(200)}
-            entering={SlideInDown.springify().damping(20).stiffness(200)}
+            layout={Layout.duration(220)}
+            entering={SlideInDown.duration(260)}
             exiting={SlideOutDown.duration(200)}
             className="w-full max-w-md absolute px-8"
           >
@@ -370,10 +418,20 @@ export function VoiceRecordView({ onClose, onComplete }: VoiceRecordViewProps) {
 
               <Pressable
                 onPress={handleConfirm}
-                style={({ pressed }) => [{ transform: [{ scale: pressed ? 0.98 : 1 }] }]}
-                className="flex-[2] py-4 bg-green-500 rounded-2xl items-center justify-center"
+                disabled={detectedFoods.length === 0}
+                style={({ pressed }) => [
+                  {
+                    transform: [{ scale: pressed && detectedFoods.length > 0 ? 0.98 : 1 }],
+                    opacity: detectedFoods.length === 0 ? 0.5 : 1,
+                  },
+                ]}
+                className={`flex-[2] py-4 rounded-2xl items-center justify-center ${
+                  detectedFoods.length === 0 ? "bg-zinc-800" : "bg-green-500"
+                }`}
               >
-                <Text className="text-black font-bold">Continue</Text>
+                <Text className={detectedFoods.length === 0 ? "text-zinc-500 font-bold" : "text-black font-bold"}>
+                  Continue
+                </Text>
               </Pressable>
             </View>
           </Animated.View>

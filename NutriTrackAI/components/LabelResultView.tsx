@@ -11,20 +11,20 @@ import {
 import { Feather } from "@expo/vector-icons";
 import { ImageWithFallback } from "./ImageWithFallback";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import type { LabelData, MealType } from "../lib/types";
 
-export interface LabelData {
-  servingSize: string;
-  calories: string;
-  protein: string;
-  carbs: string;
-  fat: string;
-  sodium: string;
-  sugar: string;
-}
+export type { LabelData };
+
+const MEAL_TYPE_OPTIONS: { id: MealType; label: string }[] = [
+  { id: "breakfast", label: "Breakfast" },
+  { id: "lunch", label: "Lunch" },
+  { id: "dinner", label: "Dinner" },
+  { id: "snack", label: "Snack" },
+];
 
 interface LabelResultViewProps {
   onBack: () => void;
-  onConfirm: (data: LabelData, servings: number) => void;
+  onConfirm: (data: LabelData, servings: number) => void | Promise<void>;
   initialData: LabelData;
   capturedImage?: string;
 }
@@ -36,14 +36,29 @@ export function LabelResultView({
   capturedImage,
 }: LabelResultViewProps) {
   const [servings, setServings] = useState(1);
-  const [editedData, setEditedData] = useState<LabelData>(initialData);
+  const [isSaving, setIsSaving] = useState(false);
+  const [editedData, setEditedData] = useState<LabelData>({
+    ...initialData,
+    productName: initialData.productName ?? "",
+    mealType: initialData.mealType ?? "snack",
+  });
   const insets = useSafeAreaInsets();
 
-  const handleFieldChange = (field: keyof LabelData, value: string) => {
+  const handleFieldChange = <K extends keyof LabelData>(field: K, value: LabelData[K]) => {
     setEditedData((prev) => ({
       ...prev,
       [field]: value,
     }));
+  };
+
+  const handleSubmit = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
+    try {
+      await onConfirm(editedData, servings);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const incrementServings = () => setServings((s) => s + 1);
@@ -151,6 +166,51 @@ export function LabelResultView({
           <Text className="text-sm font-semibold text-zinc-400 uppercase tracking-wider mb-4">
             Nutrition Facts
           </Text>
+
+          {/* Product Name */}
+          <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 mb-3">
+            <Text className="text-xs text-zinc-500 uppercase tracking-wider font-medium mb-2">
+              Product Name
+            </Text>
+            <TextInput
+              value={editedData.productName ?? ""}
+              onChangeText={(val) => handleFieldChange("productName", val)}
+              placeholder="e.g., Greek Yogurt"
+              placeholderTextColor="#52525b"
+              className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-3 text-white"
+            />
+          </View>
+
+          {/* Meal Type Selector */}
+          <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 mb-3">
+            <Text className="text-xs text-zinc-500 uppercase tracking-wider font-medium mb-2">
+              Meal Type
+            </Text>
+            <View className="flex-row gap-2 flex-wrap">
+              {MEAL_TYPE_OPTIONS.map((opt) => {
+                const active = (editedData.mealType ?? "snack") === opt.id;
+                return (
+                  <Pressable
+                    key={opt.id}
+                    onPress={() => handleFieldChange("mealType", opt.id)}
+                    className={`px-3 py-2 rounded-full border ${
+                      active
+                        ? "bg-green-500/20 border-green-500"
+                        : "bg-zinc-950 border-zinc-800"
+                    }`}
+                  >
+                    <Text
+                      className={`text-xs font-medium ${
+                        active ? "text-green-400" : "text-zinc-400"
+                      }`}
+                    >
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
 
           {/* Serving Size */}
           <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 mb-3">
@@ -300,10 +360,12 @@ export function LabelResultView({
         }}
       >
         <Pressable
-          onPress={() => onConfirm(editedData, servings)}
+          onPress={handleSubmit}
+          disabled={isSaving}
           style={({ pressed }) => [
             {
-              transform: [{ scale: pressed ? 0.98 : 1 }],
+              transform: [{ scale: pressed && !isSaving ? 0.98 : 1 }],
+              opacity: isSaving ? 0.7 : 1,
               shadowColor: "#22c55e",
               shadowOffset: { width: 0, height: 4 },
               shadowOpacity: 0.4,
@@ -313,7 +375,9 @@ export function LabelResultView({
           ]}
           className="w-full bg-green-500 py-4 rounded-full items-center justify-center"
         >
-          <Text className="text-black text-lg font-bold">Add to Meal</Text>
+          <Text className="text-black text-lg font-bold">
+            {isSaving ? "Saving..." : "Add to Meal"}
+          </Text>
         </Pressable>
       </View>
     </KeyboardAvoidingView>

@@ -6,6 +6,7 @@ import Animated, {
   FadeInLeft,
   useSharedValue,
   useAnimatedStyle,
+  useReducedMotion,
   withRepeat,
   withTiming,
   withSequence,
@@ -32,13 +33,15 @@ interface ScanningViewProps {
 
 // ─── Spinning loader icon ─────────────────────────────────────────────────────
 const SpinningLoader = ({ color }: { color: string }) => {
+  const reducedMotion = useReducedMotion();
   const rotation = useSharedValue(0);
   useEffect(() => {
+    if (reducedMotion) return;
     rotation.value = withRepeat(
       withTiming(360, { duration: 1000, easing: Easing.linear }),
       -1
     );
-  }, []);
+  }, [reducedMotion, rotation]);
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${rotation.value}deg` }],
   }));
@@ -63,7 +66,9 @@ export function ScanningView({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [errorModalType, setErrorModalType] = useState<ErrorModalType | null>(null);
   const insets = useSafeAreaInsets();
-  const doneRef = useRef(false); // prevent double-fire
+  const doneRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const timeoutNavRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const steps = [
     { label: 'Photo validated', key: 'validate' },
@@ -80,12 +85,15 @@ export function ScanningView({
     await new Promise(r => setTimeout(r, 600));
     if (doneRef.current) return;
 
-    // Step 1: calling vision
+    // Step 1: calling vision with AbortController so timeouts actually cancel network work
     setCurrentStep(1);
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
 
     let result: Awaited<ReturnType<typeof detectFoodFromPhoto>>;
     try {
-      result = await detectFoodFromPhoto(capturedImage);
+      result = await detectFoodFromPhoto(capturedImage, controller.signal);
     } catch (err: any) {
       if (doneRef.current) return;
       doneRef.current = true;
@@ -105,12 +113,15 @@ export function ScanningView({
       const msg =
         result.reason === 'daily_limit_reached'
           ? 'Daily API limit reached'
+          : result.reason === 'rate_limited'
+          ? 'AI service is busy right now'
           : result.reason === 'no_foods_detected'
           ? 'No food detected in photo'
+          : result.reason === 'timeout'
+          ? 'Taking longer than expected'
           : 'Detection failed';
       setErrorMsg(msg);
       setErrorModalType('scanning');
-      setTimeout(() => onManualFallback?.(result.reason), 1800);
       return;
     }
 
@@ -132,23 +143,34 @@ export function ScanningView({
     runDetection();
   }, [runDetection]);
 
-  // ── 10-second hard timeout ───────────────────────────────────────────────────
+  // ── 12-second hard timeout with abort ───────────────────────────────────────
   useEffect(() => {
     const timer = setTimeout(() => {
       if (doneRef.current) return;
       doneRef.current = true;
+      abortRef.current?.abort();
       setTimedOut(true);
-      setTimeout(() => onTimeout?.(), 2000);
-    }, 10000);
-    return () => clearTimeout(timer);
+      timeoutNavRef.current = setTimeout(() => onTimeout?.(), 1500);
+    }, 12000);
+    return () => {
+      clearTimeout(timer);
+      if (timeoutNavRef.current) clearTimeout(timeoutNavRef.current);
+      abortRef.current?.abort();
+    };
   }, [onTimeout]);
 
-  // ── Animations ───────────────────────────────────────────────────────────────
+  // ── Animations (respect system reduced-motion setting) ──────────────────────
+  const reducedMotion = useReducedMotion();
   const pulseScale = useSharedValue(1);
-  const sweepY = useSharedValue(-100);
+  const sweepY = useSharedValue(-160);
   const ringRotation = useSharedValue(0);
 
   useEffect(() => {
+    if (reducedMotion) {
+      pulseScale.value = 1;
+      sweepY.value = -160;
+      return;
+    }
     pulseScale.value = withRepeat(
       withSequence(
         withTiming(1.03, { duration: 1000, easing: Easing.inOut(Easing.ease) }),
@@ -157,17 +179,17 @@ export function ScanningView({
       -1,
     );
     sweepY.value = withRepeat(
-      withTiming(200, { duration: 2000, easing: Easing.linear }),
+      withTiming(280, { duration: 2000, easing: Easing.linear }),
       -1,
     );
     ringRotation.value = withRepeat(
       withTiming(360, { duration: 20000, easing: Easing.linear }),
       -1,
     );
-  }, []);
+  }, [reducedMotion, pulseScale, sweepY, ringRotation]);
 
   const pulseStyle = useAnimatedStyle(() => ({ transform: [{ scale: pulseScale.value }] }));
-  const sweepStyle = useAnimatedStyle(() => ({ top: `${sweepY.value}%` }));
+  const sweepStyle = useAnimatedStyle(() => ({ transform: [{ translateY: sweepY.value }] }));
   const ringStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${ringRotation.value}deg` }] }));
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -181,10 +203,18 @@ export function ScanningView({
         onRetry={() => {
           setErrorModalType(null);
           setErrorMsg(null);
+          setTimedOut(false);
           doneRef.current = false;
           runDetection();
         }}
-        onManualEntry={onClose}
+        onManualEntry={() => {
+          setErrorModalType(null);
+          if (onManualFallback) {
+            onManualFallback(errorMsg || 'manual_entry');
+          } else {
+            onClose();
+          }
+        }}
       />
       {/* Top Bar */}
       <View
@@ -266,7 +296,7 @@ export function ScanningView({
                   <Animated.View
                     key={step.key}
                     entering={FadeInLeft.delay(index * 200)}
-                    className="flex-row items-center gap-3 mb-4 last:mb-0"
+                    className={`flex-row items-center gap-3 ${index < steps.length - 1 ? 'mb-4' : ''}`}
                   >
                     <View
                       className={`w-6 h-6 rounded-full items-center justify-center ${

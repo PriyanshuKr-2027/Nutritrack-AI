@@ -10,19 +10,32 @@ import {
   Platform,
   ActivityIndicator,
   RefreshControl,
-  FlatList,
+  Alert,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import Animated, {
   FadeIn,
-  FadeOut,
   SlideInDown,
   SlideOutDown,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { GestureDetector } from "react-native-gesture-handler";
 import { ImageWithFallback } from "./ImageWithFallback";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase, useSession } from "../lib/supabase";
+import {
+  getLocalDateKeyFromIso,
+  getLocalDateString,
+  shiftLocalDate,
+  formatDisplayDate,
+  isValidLocalDateString,
+} from "../lib/dateUtils";
+import { invalidateMealQueries, queryKeys } from "../lib/queryKeys";
+import {
+  TABULAR_NUMS,
+  hapticSelection,
+  useFluidSheetDismiss,
+} from "../lib/motion";
 import { HistoryDaySkeleton } from "./SkeletonLoaders";
 
 // Types
@@ -45,16 +58,19 @@ interface DailyHistory {
 
 interface HistoryViewProps {
   onBack: () => void;
+  onLogMeal?: () => void;
   onOpenMealDetail?: (id: string) => void;
   onOpenDayDetail?: (date: string) => void;
 }
 
 export function HistoryView({
   onBack,
+  onLogMeal,
   onOpenMealDetail,
   onOpenDayDetail,
 }: HistoryViewProps) {
   const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
   const [selectedItem, setSelectedItem] = useState<HistoryItem | null>(null);
   const [showOptions, setShowOptions] = useState(false);
 
@@ -84,6 +100,17 @@ export function HistoryView({
     setSelectedItem(null);
   };
 
+  const filterSheet = useFluidSheetDismiss(() => setShowFilterMenu(false), 440);
+  const optionsSheet = useFluidSheetDismiss(closeOptions, 360);
+
+  React.useEffect(() => {
+    if (showFilterMenu) filterSheet.reset();
+  }, [showFilterMenu]);
+
+  React.useEffect(() => {
+    if (showOptions) optionsSheet.reset();
+  }, [showOptions]);
+
   const { user } = useSession();
   const PAGE_SIZE = 20;
 
@@ -96,7 +123,7 @@ export function HistoryView({
     refetch,
     isRefetching,
   } = useInfiniteQuery({
-    queryKey: ["historyMeals", user?.id],
+    queryKey: queryKeys.history(user?.id),
     initialPageParam: 0,
     queryFn: async ({ pageParam = 0 }: { pageParam: number }) => {
       if (!user) return [];
@@ -112,7 +139,7 @@ export function HistoryView({
 
       if (error) {
         console.error("Error fetching history meals:", error);
-        return [];
+        throw error;
       }
       return meals || [];
     },
@@ -123,28 +150,44 @@ export function HistoryView({
     enabled: !!user,
   });
 
-  const formatHeaderDate = (dateString: string) => {
-    const date = new Date(dateString);
-    const today = new Date();
-    const yesterday = new Date();
-    yesterday.setDate(yesterday.getDate() - 1);
-
-    if (date.toDateString() === today.toDateString()) return "Today";
-    if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
-    
-    return date.toLocaleDateString("en-US", { weekday: 'short', month: 'short', day: 'numeric' });
+  const handleDeleteEntry = (mealId: string) => {
+    closeOptions();
+    Alert.alert(
+      "Delete Meal",
+      "Are you sure you want to delete this meal? This cannot be undone.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              const { error } = await supabase
+                .from("meals")
+                .delete()
+                .eq("id", mealId);
+              if (error) throw error;
+              await invalidateMealQueries(queryClient, mealId);
+            } catch (err: any) {
+              console.error("Error deleting meal:", err);
+              Alert.alert("Error", err?.message || "Failed to delete meal.");
+            }
+          },
+        },
+      ]
+    );
   };
 
   const parsedHistory = useMemo(() => {
     if (!data) return [];
-    
+
     const allMeals = data.pages.flat();
     const grouped: Record<string, DailyHistory> = {};
 
     allMeals.forEach((meal: any) => {
-      const dateStr = meal.logged_at.split("T")[0]; // YYYY-MM-DD
-      const headerDate = formatHeaderDate(meal.logged_at);
-      
+      const dateStr = getLocalDateKeyFromIso(meal.logged_at);
+      const headerDate = formatDisplayDate(dateStr);
+
       if (!grouped[dateStr]) {
         grouped[dateStr] = {
           date: headerDate,
@@ -154,11 +197,18 @@ export function HistoryView({
         };
       }
 
-      grouped[dateStr].totalCalories += Math.round(meal.total_calories || 0);
+      const itemsSum = Array.isArray(meal.meal_items)
+        ? meal.meal_items.reduce((sum: number, i: any) => sum + Number(i.calories || 0), 0)
+        : 0;
+      const mealCal = Math.round(Number(meal.total_calories || 0) || itemsSum);
 
-      let representativeName = meal.meal_type; 
-      let repImage = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&q=80";
-      
+      grouped[dateStr].totalCalories += mealCal;
+
+      const rawType = String(meal.meal_type || "snack").toLowerCase();
+      const displayType = rawType.charAt(0).toUpperCase() + rawType.slice(1);
+      let representativeName = displayType;
+      const repImage = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&q=80";
+
       if (meal.meal_items && meal.meal_items.length > 0) {
         representativeName = meal.meal_items.map((i: any) => i.food_name).join(", ");
       }
@@ -169,29 +219,35 @@ export function HistoryView({
         id: String(meal.id),
         name: representativeName,
         image: repImage,
-        calories: Math.round(meal.total_calories || 0),
-        mealType: meal.meal_type,
+        calories: mealCal,
+        mealType: displayType,
         time: timeStr,
         timestampRaw: new Date(meal.logged_at).getTime(),
       });
     });
 
     return Object.values(grouped).sort((a, b) => {
-        if (!a.items.length || !b.items.length) return 0;
-        return b.items[0].timestampRaw! - a.items[0].timestampRaw!;
+      if (!a.items.length || !b.items.length) return 0;
+      return b.items[0].timestampRaw! - a.items[0].timestampRaw!;
     });
   }, [data]);
 
-  // Filter Logic
+  // Filter Logic (case-insensitive meal type + complete date range filtering)
   const filteredHistory = useMemo(() => {
-    return parsedHistory.map((day) => {
-      // 1. Filter items by meal type and search query
-      const items = day.items.filter((item) => {
-        // Meal type filter
-        const matchesMealType =
-          selectedMealType === "All" || item.mealType === selectedMealType;
+    const todayStr = getLocalDateString();
+    const sevenDaysStart = shiftLocalDate(todayStr, -6);
+    const thirtyDaysStart = shiftLocalDate(todayStr, -29);
+    const startTrim = customStartDate.trim();
+    const endTrim = customEndDate.trim();
+    const validStart = isValidLocalDateString(startTrim) ? startTrim : null;
+    const validEnd = isValidLocalDateString(endTrim) ? endTrim : null;
 
-        // Search filter
+    return parsedHistory.map((day) => {
+      const items = day.items.filter((item) => {
+        const matchesMealType =
+          selectedMealType === "All" ||
+          item.mealType.toLowerCase() === selectedMealType.toLowerCase();
+
         const matchesSearch =
           searchQuery.trim() === "" ||
           item.name.toLowerCase().includes(searchQuery.toLowerCase().trim());
@@ -199,15 +255,19 @@ export function HistoryView({
         return matchesMealType && matchesSearch;
       });
 
-      // 2. Filter days by date range
+      const key = day.fullDate || "";
       let includeDay = true;
-      if (dateRange === "Today" && day.date !== "Today") includeDay = false;
-      if (dateRange === "Yesterday" && day.date !== "Yesterday")
-        includeDay = false;
-      
+      if (dateRange === "Last 7 Days" && key) {
+        includeDay = key >= sevenDaysStart && key <= todayStr;
+      } else if (dateRange === "Last 30 Days" && key) {
+        includeDay = key >= thirtyDaysStart && key <= todayStr;
+      } else if (dateRange === "Custom" && key) {
+        if (validStart && key < validStart) includeDay = false;
+        if (validEnd && key > validEnd) includeDay = false;
+      }
+
       if (!includeDay || items.length === 0) return null;
 
-      // Recalculate total calories for filtered items
       const totalCalories = items.reduce(
         (sum, item) => sum + item.calories,
         0
@@ -224,6 +284,8 @@ export function HistoryView({
     selectedMealType,
     dateRange,
     searchQuery,
+    customStartDate,
+    customEndDate,
   ]);
 
   const hasHistory = filteredHistory.length > 0;
@@ -274,7 +336,7 @@ export function HistoryView({
               onChangeText={setSearchQuery}
               placeholder="Search for food..."
               placeholderTextColor="#71717a"
-              className="w-full bg-zinc-900 border border-zinc-800 rounded-xl py-2.5 pl-10 pr-10 text-white focus:border-zinc-700"
+              className="w-full bg-zinc-900 border border-zinc-800 rounded-xl py-2.5 pl-10 pr-10 text-white"
             />
             {searchQuery.length > 0 && (
               <Pressable
@@ -297,7 +359,12 @@ export function HistoryView({
             {["All", "Breakfast", "Lunch", "Dinner", "Snack"].map((type) => (
               <Pressable
                 key={type}
-                onPress={() => setSelectedMealType(type)}
+                onPress={() => {
+                  hapticSelection();
+                  setSelectedMealType(type);
+                }}
+                accessibilityRole="button"
+                accessibilityState={{ selected: selectedMealType === type }}
                 className={`px-4 py-2 rounded-full border ${
                   selectedMealType === type
                     ? "bg-white border-white"
@@ -372,7 +439,7 @@ export function HistoryView({
               </Pressable>
             )}
             <Pressable
-              onPress={onBack}
+              onPress={() => (onLogMeal ? onLogMeal() : onBack())}
               style={({ pressed }) => [
                 { transform: [{ scale: pressed ? 0.95 : 1 }] },
               ]}
@@ -394,7 +461,7 @@ export function HistoryView({
                     {day.date}
                   </Text>
                   <View className="bg-zinc-900/50 px-2 py-1 rounded-md border border-zinc-800/50 flex-row items-center gap-2">
-                    <Text className="text-xs font-medium text-zinc-500">
+                    <Text style={TABULAR_NUMS} className="text-xs font-medium text-zinc-500">
                       {day.totalCalories.toLocaleString()} kcal
                     </Text>
                     <Feather name="chevron-right" size={12} color="#71717a" />
@@ -446,7 +513,10 @@ export function HistoryView({
 
                       {/* Calories */}
                       <View className="flex-col items-end pl-2">
-                        <Text className="text-lg font-bold text-white tabular-nums leading-none">
+                        <Text
+                          style={TABULAR_NUMS}
+                          className="text-lg font-bold text-white leading-none"
+                        >
                           {item.calories}
                         </Text>
                         <Text className="text-[10px] font-bold text-zinc-500 uppercase tracking-wide mt-1">
@@ -493,12 +563,16 @@ export function HistoryView({
             className="absolute inset-0 bg-black/60"
             onPress={() => setShowFilterMenu(false)}
           />
-          <Animated.View
-            entering={SlideInDown.springify().damping(25).stiffness(300)}
-            exiting={SlideOutDown}
-            className="bg-zinc-900 rounded-t-3xl p-6 border-t border-zinc-800 shadow-2xl"
-            style={{ paddingBottom: Math.max(insets.bottom, 24) }}
-          >
+          <GestureDetector gesture={filterSheet.gesture}>
+            <Animated.View
+              entering={SlideInDown.duration(260)}
+              exiting={SlideOutDown.duration(200)}
+              className="bg-zinc-900 rounded-t-3xl p-6 border-t border-zinc-800"
+              style={[
+                filterSheet.animatedStyle,
+                { paddingBottom: Math.max(insets.bottom, 24) },
+              ]}
+            >
             <View className="w-12 h-1 bg-zinc-700 rounded-full mx-auto mb-6 opacity-50" />
             <View className="flex-row justify-between items-center mb-6">
               <Text className="text-lg font-bold text-white">
@@ -564,7 +638,7 @@ export function HistoryView({
                         onChangeText={setCustomStartDate}
                         placeholder="YYYY-MM-DD"
                         placeholderTextColor="#71717a"
-                        className="w-full bg-zinc-900 border border-zinc-700 rounded-xl py-3 px-4 text-white focus:border-green-500"
+                        className="w-full bg-zinc-900 border border-zinc-700 rounded-xl py-3 px-4 text-white"
                       />
                     </View>
                     <View>
@@ -576,7 +650,7 @@ export function HistoryView({
                         onChangeText={setCustomEndDate}
                         placeholder="YYYY-MM-DD"
                         placeholderTextColor="#71717a"
-                        className="w-full bg-zinc-900 border border-zinc-700 rounded-xl py-3 px-4 text-white focus:border-green-500"
+                        className="w-full bg-zinc-900 border border-zinc-700 rounded-xl py-3 px-4 text-white"
                       />
                     </View>
                   </View>
@@ -593,7 +667,8 @@ export function HistoryView({
                 Apply Filters
               </Text>
             </Pressable>
-          </Animated.View>
+            </Animated.View>
+          </GestureDetector>
         </View>
       </Modal>
 
@@ -610,12 +685,16 @@ export function HistoryView({
             onPress={closeOptions}
           />
           {selectedItem && (
-            <Animated.View
-              entering={SlideInDown.springify().damping(25).stiffness(300)}
-              exiting={SlideOutDown}
-              className="bg-zinc-900 rounded-t-3xl p-6 border-t border-zinc-800 shadow-2xl"
-              style={{ paddingBottom: Math.max(insets.bottom, 24) }}
-            >
+            <GestureDetector gesture={optionsSheet.gesture}>
+              <Animated.View
+                entering={SlideInDown.duration(260)}
+                exiting={SlideOutDown.duration(200)}
+                className="bg-zinc-900 rounded-t-3xl p-6 border-t border-zinc-800"
+                style={[
+                  optionsSheet.animatedStyle,
+                  { paddingBottom: Math.max(insets.bottom, 24) },
+                ]}
+              >
               <View className="w-12 h-1 bg-zinc-700 rounded-full mx-auto mb-6 opacity-50" />
 
               <View className="flex-row items-center gap-4 mb-6 pb-6 border-b border-zinc-800">
@@ -656,10 +735,7 @@ export function HistoryView({
                 </Pressable>
 
                 <Pressable
-                  onPress={() => {
-                    console.log("Delete", selectedItem.id);
-                    closeOptions();
-                  }}
+                  onPress={() => handleDeleteEntry(selectedItem.id)}
                   style={({ pressed }) => [
                     {
                       backgroundColor: pressed
@@ -686,7 +762,8 @@ export function HistoryView({
                   Cancel
                 </Text>
               </Pressable>
-            </Animated.View>
+              </Animated.View>
+            </GestureDetector>
           )}
         </View>
       </Modal>

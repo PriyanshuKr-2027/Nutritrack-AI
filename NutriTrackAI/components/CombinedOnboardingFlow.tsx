@@ -24,12 +24,18 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   calculatePlan,
   lbsToKg,
-  ftToCm,
+  feetInchesToCm,
   type NutritionPlan,
   type Gender,
   type ActivityLevel,
   type Goal,
 } from "../lib/nutritionCalc";
+import {
+  validateAge,
+  validateHeightCm,
+  validateWeightKg,
+  validateGoalInput,
+} from "../lib/validation";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -41,6 +47,8 @@ interface CollectedData {
   age: string;
   gender: Gender;
   height: string;
+  heightFeet: string;
+  heightInches: string;
   weight: string;
   unit: UnitSystem;
   activityLevel: ActivityLevel;
@@ -90,6 +98,8 @@ export function CombinedOnboardingFlow({
     age: "",
     gender: "male",
     height: "",
+    heightFeet: "",
+    heightInches: "0",
     weight: "",
     unit: "metric",
     activityLevel: "moderate",
@@ -114,7 +124,7 @@ export function CombinedOnboardingFlow({
     let heightCm = Number(data.height);
     if (data.unit === "imperial") {
       weightKg = lbsToKg(weightKg);
-      heightCm = ftToCm(heightCm);
+      heightCm = feetInchesToCm(Number(data.heightFeet) || 0, Number(data.heightInches) || 0);
     }
 
     const result = calculatePlan({
@@ -151,11 +161,11 @@ export function CombinedOnboardingFlow({
   };
 
   const enteringAnim = goingBack
-    ? SlideInLeft.duration(300).springify()
-    : SlideInRight.duration(300).springify();
+    ? SlideInLeft.duration(260)
+    : SlideInRight.duration(260);
   const exitingAnim = goingBack
-    ? SlideOutRight.duration(300)
-    : SlideOutLeft.duration(300);
+    ? SlideOutRight.duration(220)
+    : SlideOutLeft.duration(220);
 
   return (
     <View className="flex-1 bg-black w-full relative">
@@ -238,13 +248,68 @@ function ProfileStep({ initial, onContinue }: ProfileStepProps) {
   const [age, setAge] = useState(initial.age);
   const [gender, setGender] = useState<Gender>(initial.gender);
   const [height, setHeight] = useState(initial.height);
+  const [heightFeet, setHeightFeet] = useState(initial.heightFeet);
+  const [heightInches, setHeightInches] = useState(initial.heightInches);
   const [weight, setWeight] = useState(initial.weight);
   const [unit, setUnit] = useState<UnitSystem>(initial.unit);
   const [activity, setActivity] = useState<ActivityLevel>(
     initial.activityLevel
   );
+  const [validationError, setValidationError] = useState<string | null>(null);
 
-  const canContinue = !!age && !!height && !!weight;
+  const heightPresent = unit === "metric" ? Boolean(height.trim()) : Boolean(heightFeet.trim());
+  const canContinue = Boolean(age.trim()) && heightPresent && Boolean(weight.trim());
+
+  const handleNext = () => {
+    setValidationError(null);
+    const ageCheck = validateAge(age);
+    if (!ageCheck.valid) {
+      setValidationError(ageCheck.error || "Invalid age");
+      return;
+    }
+
+    if (unit === "imperial") {
+      const ft = Number(heightFeet);
+      const inch = Number(heightInches || 0);
+      if (!Number.isFinite(ft) || ft < 3 || ft > 8 || !Number.isFinite(inch) || inch < 0 || inch > 11) {
+        setValidationError("Enter feet (3–8) and inches (0–11).");
+        return;
+      }
+      const cmCheck = validateHeightCm(feetInchesToCm(ft, inch));
+      if (!cmCheck.valid) {
+        setValidationError(cmCheck.error || "Invalid height");
+        return;
+      }
+      const wCheck = validateWeightKg(lbsToKg(Number(weight)));
+      if (!wCheck.valid) {
+        setValidationError(wCheck.error || "Invalid weight");
+        return;
+      }
+    } else {
+      const cmCheck = validateHeightCm(Number(height));
+      if (!cmCheck.valid) {
+        setValidationError(cmCheck.error || "Invalid height");
+        return;
+      }
+      const wCheck = validateWeightKg(Number(weight));
+      if (!wCheck.valid) {
+        setValidationError(wCheck.error || "Invalid weight");
+        return;
+      }
+    }
+
+    onContinue({
+      name,
+      age,
+      gender,
+      height,
+      heightFeet,
+      heightInches,
+      weight,
+      unit,
+      activityLevel: activity,
+    });
+  };
 
   return (
     <KeyboardAvoidingView
@@ -282,7 +347,7 @@ function ProfileStep({ initial, onContinue }: ProfileStepProps) {
               onChangeText={setName}
               placeholder="Enter your name"
               placeholderTextColor="#52525b"
-              className="w-full bg-zinc-900 text-white px-5 py-4 rounded-xl border border-zinc-800 focus:border-green-500"
+              className="w-full bg-zinc-900 text-white px-5 py-4 rounded-xl border border-zinc-800"
             />
           </View>
 
@@ -296,7 +361,7 @@ function ProfileStep({ initial, onContinue }: ProfileStepProps) {
                 placeholder="Age"
                 placeholderTextColor="#52525b"
                 keyboardType="numeric"
-                className="flex-1 bg-zinc-900 text-white px-4 py-4 rounded-xl border border-zinc-800 focus:border-green-500"
+                className="flex-1 bg-zinc-900 text-white px-4 py-4 rounded-xl border border-zinc-800"
               />
               <View className="flex-1 flex-row bg-zinc-900 rounded-xl border border-zinc-800 overflow-hidden">
                 <Pressable
@@ -365,19 +430,44 @@ function ProfileStep({ initial, onContinue }: ProfileStepProps) {
           <View>
             <Text className="text-zinc-400 text-sm mb-3">Measurements</Text>
             <View className="flex-row gap-3">
-              <View className="flex-1 relative justify-center">
-                <TextInput
-                  value={height}
-                  onChangeText={setHeight}
-                  placeholder={unit === "metric" ? "170" : "5.7"}
-                  placeholderTextColor="#52525b"
-                  keyboardType="numeric"
-                  className="w-full bg-zinc-900 text-white px-4 py-4 pr-12 rounded-xl border border-zinc-800 focus:border-green-500"
-                />
-                <Text className="absolute right-4 text-zinc-500 text-sm">
-                  {unit === "metric" ? "cm" : "ft"}
-                </Text>
-              </View>
+              {unit === "metric" ? (
+                <View className="flex-1 relative justify-center">
+                  <TextInput
+                    value={height}
+                    onChangeText={setHeight}
+                    placeholder="170"
+                    placeholderTextColor="#52525b"
+                    keyboardType="numeric"
+                    className="w-full bg-zinc-900 text-white px-4 py-4 pr-12 rounded-xl border border-zinc-800"
+                  />
+                  <Text className="absolute right-4 text-zinc-500 text-sm">cm</Text>
+                </View>
+              ) : (
+                <View className="flex-1 flex-row gap-2">
+                  <View className="flex-1 relative justify-center">
+                    <TextInput
+                      value={heightFeet}
+                      onChangeText={setHeightFeet}
+                      placeholder="5"
+                      placeholderTextColor="#52525b"
+                      keyboardType="numeric"
+                      className="w-full bg-zinc-900 text-white px-3 py-4 pr-8 rounded-xl border border-zinc-800"
+                    />
+                    <Text className="absolute right-2.5 text-zinc-500 text-xs">ft</Text>
+                  </View>
+                  <View className="flex-1 relative justify-center">
+                    <TextInput
+                      value={heightInches}
+                      onChangeText={setHeightInches}
+                      placeholder="10"
+                      placeholderTextColor="#52525b"
+                      keyboardType="numeric"
+                      className="w-full bg-zinc-900 text-white px-3 py-4 pr-8 rounded-xl border border-zinc-800"
+                    />
+                    <Text className="absolute right-2.5 text-zinc-500 text-xs">in</Text>
+                  </View>
+                </View>
+              )}
               <View className="flex-1 relative justify-center">
                 <TextInput
                   value={weight}
@@ -385,7 +475,7 @@ function ProfileStep({ initial, onContinue }: ProfileStepProps) {
                   placeholder={unit === "metric" ? "70" : "154"}
                   placeholderTextColor="#52525b"
                   keyboardType="numeric"
-                  className="w-full bg-zinc-900 text-white px-4 py-4 pr-12 rounded-xl border border-zinc-800 focus:border-green-500"
+                  className="w-full bg-zinc-900 text-white px-4 py-4 pr-12 rounded-xl border border-zinc-800"
                 />
                 <Text className="absolute right-4 text-zinc-500 text-sm">
                   {unit === "metric" ? "kg" : "lb"}
@@ -432,18 +522,13 @@ function ProfileStep({ initial, onContinue }: ProfileStepProps) {
         className="px-6 py-4 border-t border-zinc-800 bg-black"
         style={{ paddingBottom: Math.max(insets.bottom, 16) }}
       >
+        {validationError && (
+          <Text className="text-red-400 text-xs text-center mb-3">
+            {validationError}
+          </Text>
+        )}
         <Pressable
-          onPress={() =>
-            onContinue({
-              name,
-              age,
-              gender,
-              height,
-              weight,
-              unit,
-              activityLevel: activity,
-            })
-          }
+          onPress={handleNext}
           disabled={!canContinue}
           style={({ pressed }) => [
             { opacity: !canContinue ? 0.4 : pressed ? 0.8 : 1 },
@@ -494,7 +579,22 @@ function GoalStep({
   const weightDiff = Math.abs(targetWeightNum - currentWeight);
   const perWeek = weightDiff / (weeksNum || 1);
 
-  const canContinue = goal === "maintain" || !!targetWeight;
+  const [goalError, setGoalError] = useState<string | null>(null);
+  const canContinue = goal === "maintain" || Boolean(targetWeight.trim());
+
+  const handleGoalNext = () => {
+    setGoalError(null);
+    if (goal !== "maintain") {
+      const currentKg = unit === "imperial" ? lbsToKg(currentWeight) : currentWeight;
+      const targetKg = unit === "imperial" ? lbsToKg(Number(targetWeight)) : Number(targetWeight);
+      const check = validateGoalInput(goal, currentKg, targetKg, weeksNum);
+      if (!check.valid) {
+        setGoalError(check.error || "Check your target weight.");
+        return;
+      }
+    }
+    onContinue({ goal, targetWeight, weeks });
+  };
 
   return (
     <KeyboardAvoidingView
@@ -573,7 +673,7 @@ function GoalStep({
                   }`}
                   placeholderTextColor="#71717a"
                   keyboardType="numeric"
-                  className="w-full bg-zinc-900 text-white px-5 py-4 rounded-xl border border-zinc-800 focus:border-green-500 text-lg font-semibold"
+                  className="w-full bg-zinc-900 text-white px-5 py-4 rounded-xl border border-zinc-800 text-lg font-semibold"
                 />
                 <Text className="text-zinc-600 text-xs mt-2">
                   Current weight: {currentWeight} {weightUnit}
@@ -652,8 +752,13 @@ function GoalStep({
         className="px-6 py-4 border-t border-zinc-800 bg-black"
         style={{ paddingBottom: Math.max(insets.bottom, 16) }}
       >
+        {goalError && (
+          <Text className="text-red-400 text-xs text-center mb-3">
+            {goalError}
+          </Text>
+        )}
         <Pressable
-          onPress={() => onContinue({ goal, targetWeight, weeks })}
+          onPress={handleGoalNext}
           disabled={!canContinue}
           style={({ pressed }) => [
             { opacity: !canContinue ? 0.4 : pressed ? 0.8 : 1 },
@@ -661,7 +766,7 @@ function GoalStep({
           className="w-full bg-green-500 py-4 rounded-xl flex-row items-center justify-center gap-2"
         >
           <Text className="text-black font-bold text-lg">Calculate My Plan</Text>
-          <Feather name="anchor" size={20} color="black" />
+          <Feather name="arrow-right" size={20} color="black" />
         </Pressable>
       </View>
     </KeyboardAvoidingView>
@@ -756,9 +861,10 @@ function PlanRevealStep({
   const weightUnit = unit === "metric" ? "kg" : "lb";
 
   const totalCals = plan.protein * 4 + plan.carbs * 4 + plan.fat * 9;
-  const proteinPct = Math.round(((plan.protein * 4) / totalCals) * 100);
-  const carbsPct = Math.round(((plan.carbs * 4) / totalCals) * 100);
-  const fatPct = Math.round(((plan.fat * 9) / totalCals) * 100);
+  const safeTotalCals = Math.max(1, totalCals);
+  const proteinPct = Math.round(((plan.protein * 4) / safeTotalCals) * 100);
+  const carbsPct = Math.round(((plan.carbs * 4) / safeTotalCals) * 100);
+  const fatPct = Math.round(((plan.fat * 9) / safeTotalCals) * 100);
 
   const weeklyDisplay = Math.abs(plan.weeklyWeightChange).toFixed(2);
   const direction = plan.goal === "lose" ? "loss" : "gain";
@@ -799,6 +905,16 @@ function PlanRevealStep({
               Your original timeline required a deficit above 1,000 kcal/day.
               We've extended it to {plan.estimatedWeeks} weeks — safer and more
               sustainable.
+            </Text>
+          </View>
+        )}
+        {plan.warningFloorHit && (
+          <View className="mb-6 p-4 bg-amber-500/10 border border-amber-500/30 rounded-2xl">
+            <Text className="text-sm text-amber-400 font-medium">
+              ⚠️ Minimum safe calorie floor applied
+            </Text>
+            <Text className="text-xs text-amber-400/70 mt-1">
+              We kept your target at {plan.goalCalories.toLocaleString()} kcal/day for safe nutrition.
             </Text>
           </View>
         )}

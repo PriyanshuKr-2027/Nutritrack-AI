@@ -9,8 +9,11 @@ import {
   Switch,
   Dimensions,
   ActivityIndicator,
-  Alert
+  Alert,
+  Linking,
+  Share,
 } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   User,
   ChevronRight,
@@ -40,10 +43,28 @@ import Animated, {
   SlideOutDown,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { GestureDetector } from "react-native-gesture-handler";
 import * as Haptics from "expo-haptics";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase, useSession } from "../lib/supabase";
 import { calculatePlan } from "../lib/nutritionCalc";
+import { TABULAR_NUMS, useFluidSheetDismiss } from "../lib/motion";
+import {
+  getLocalDateString,
+  getLocalDateKeyFromIso,
+  getLocalDayRangeUtc,
+  shiftLocalDate,
+  computeStreakMetrics,
+} from "../lib/dateUtils";
+import { queryKeys } from "../lib/queryKeys";
+import {
+  validateAge,
+  validateHeightCm,
+  validateWeightKg,
+  validateGoalInput,
+} from "../lib/validation";
+import { PRIVACY_POLICY_URL } from "../lib/compliance";
+import { MedicalDisclaimerModal } from "./MedicalDisclaimerModal";
 
 const { height: SCREEN_HEIGHT } = Dimensions.get("window");
 
@@ -58,7 +79,15 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
   const queryClient = useQueryClient();
 
   const [showEditProfile, setShowEditProfile] = useState(false);
+  const [showDisclaimer, setShowDisclaimer] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const [expandedSection, setExpandedSection] = useState<string | null>(null);
+  const settingsSheet = useFluidSheetDismiss(() => setExpandedSection(null), 460);
+
+  React.useEffect(() => {
+    if (expandedSection !== null) settingsSheet.reset();
+  }, [expandedSection]);
 
   // Edit form state
   const [editForm, setEditForm] = useState({
@@ -73,7 +102,7 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
     weeks: ""
   });
 
-  // Settings states (mocked visually)
+  // Device-local preferences (persisted in AsyncStorage per user)
   const [notificationSettings, setNotificationSettings] = useState({
     dailyReminders: true, mealAlerts: true, goalUpdates: false
   });
@@ -81,12 +110,41 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
     weightUnit: "Kilograms (kg)", heightUnit: "Centimeters (cm)", energyUnit: "Kilocalories (kcal)", language: "English"
   });
   const [privacySettings, setPrivacySettings] = useState({
-    privateProfile: false, showInLeaderboard: true, dataSharing: false, biometricLock: false
+    privateProfile: false, showInLeaderboard: false, dataSharing: false, biometricLock: false
   });
+
+  const prefsKey = user?.id ? `user_prefs:${user.id}` : null;
+
+  React.useEffect(() => {
+    if (!prefsKey) return;
+    AsyncStorage.getItem(prefsKey)
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed.notificationSettings) setNotificationSettings(parsed.notificationSettings);
+        if (parsed.unitsSettings) setUnitsSettings(parsed.unitsSettings);
+        if (parsed.privacySettings) setPrivacySettings(parsed.privacySettings);
+      })
+      .catch(() => {});
+  }, [prefsKey]);
+
+  const persistPrefs = (next: {
+    notificationSettings?: typeof notificationSettings;
+    unitsSettings?: typeof unitsSettings;
+    privacySettings?: typeof privacySettings;
+  }) => {
+    if (!prefsKey) return;
+    const merged = {
+      notificationSettings: next.notificationSettings ?? notificationSettings,
+      unitsSettings: next.unitsSettings ?? unitsSettings,
+      privacySettings: next.privacySettings ?? privacySettings,
+    };
+    AsyncStorage.setItem(prefsKey, JSON.stringify(merged)).catch(() => {});
+  };
 
   // Fetch Profile Data
   const { data: profile, isLoading: isProfileLoading } = useQuery({
-    queryKey: ['profile', user?.id],
+    queryKey: queryKeys.profile(user?.id),
     enabled: !!user?.id,
     queryFn: async () => {
       const { data, error } = await supabase
@@ -99,79 +157,55 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
     }
   });
 
-  // Fetch App Stats
-  const { data: appStats, isLoading: isAppStatsLoading } = useQuery({
-    queryKey: ['profileStats', user?.id],
+  // Fetch App Stats (local calendar timezone + meal_items calorie fallback)
+  const { data: appStats } = useQuery({
+    queryKey: queryKeys.profileStats(user?.id),
     enabled: !!user?.id,
     queryFn: async () => {
-      const thirtyDaysAgo = new Date();
-      thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-      
+      const todayStr = getLocalDateString();
+      const thirtyDaysStart = shiftLocalDate(todayStr, -29);
+      const sevenDaysStart = shiftLocalDate(todayStr, -6);
+      const { startIso } = getLocalDayRangeUtc(thirtyDaysStart);
+
       const { data, error } = await supabase
         .from('meals')
-        .select('logged_at, total_calories')
+        .select('logged_at, total_calories, meal_items(calories)')
         .eq('user_id', user!.id)
-        .gte('logged_at', thirtyDaysAgo.toISOString());
-        
+        .gte('logged_at', startIso);
+
       if (error) throw error;
 
-      let daysLogged = new Set<string>();
-      let totalMeals = data ? data.length : 0;
+      const daysLogged = new Set<string>();
+      const totalMeals = data ? data.length : 0;
       let caloriesLast7Days = 0;
-      let daysInLast7Days = new Set<string>();
-      
-      const now = new Date();
-      now.setHours(0,0,0,0);
-      const sevenDaysAgo = new Date(now);
-      sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
-      
+      const daysInLast7Days = new Set<string>();
+
       if (data) {
-        data.forEach(m => {
-          const dateStr = m.logged_at.split('T')[0];
+        data.forEach((m: any) => {
+          const dateStr = getLocalDateKeyFromIso(m.logged_at);
           daysLogged.add(dateStr);
-          
-          const mDate = new Date(m.logged_at);
-          if (mDate >= sevenDaysAgo) {
-            caloriesLast7Days += m.total_calories || 0;
+
+          if (dateStr >= sevenDaysStart && dateStr <= todayStr) {
+            const itemsSum = Array.isArray(m.meal_items)
+              ? m.meal_items.reduce((s: number, i: any) => s + Number(i.calories || 0), 0)
+              : 0;
+            caloriesLast7Days += Number(m.total_calories || 0) || itemsSum;
             daysInLast7Days.add(dateStr);
           }
         });
       }
-      
-      const avgCalories = daysInLast7Days.size > 0 
-        ? Math.round(caloriesLast7Days / daysInLast7Days.size) 
+
+      const avgCalories = daysInLast7Days.size > 0
+        ? Math.round(caloriesLast7Days / daysInLast7Days.size)
         : 0;
 
-      // Calculate streak
-      let currentStreak = 0;
-      const sortedDays = Array.from(daysLogged).sort((a, b) => b.localeCompare(a));
-      let currentCheckDate = new Date();
-      currentCheckDate.setHours(0,0,0,0);
-      let todayStr = currentCheckDate.toISOString().split('T')[0];
-      
-      let yesterdayDate = new Date();
-      yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-      yesterdayDate.setHours(0,0,0,0);
-      let yesterdayStr = yesterdayDate.toISOString().split('T')[0];
-
-      if (sortedDays.includes(todayStr) || sortedDays.includes(yesterdayStr)) {
-         let checkDate = sortedDays.includes(todayStr) ? new Date(currentCheckDate) : new Date(yesterdayDate);
-         for (const d of sortedDays) {
-           const checkStr = checkDate.toISOString().split('T')[0];
-           if (d === checkStr) {
-             currentStreak++;
-             checkDate.setDate(checkDate.getDate() - 1);
-           } else if (d < checkStr) {
-             break;
-           }
-         }
-      }
+      const streakInfo = computeStreakMetrics((data || []).map((m: any) => m.logged_at));
 
       return {
         daysLogged: daysLogged.size,
         totalMeals,
         avgCalories,
-        streak: currentStreak
+        streak: streakInfo.currentStreak,
       };
     }
   });
@@ -197,29 +231,47 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
   const handleSaveProfile = async () => {
     if (!user) return;
     try {
+      const weightKg = parseFloat(editForm.weight);
+      const heightCm = parseFloat(editForm.height);
+      const ageNum = parseInt(editForm.age, 10);
+      const targetWeight = editForm.goal !== 'maintain' ? parseFloat(editForm.targetWeight) : undefined;
+      const weeks = editForm.goal !== 'maintain' ? parseInt(editForm.weeks, 10) : undefined;
+
+      const checks = [
+        validateWeightKg(weightKg, 'Weight'),
+        validateHeightCm(heightCm),
+        validateAge(ageNum),
+        validateGoalInput(editForm.goal as any, weightKg, targetWeight, weeks),
+      ];
+      const invalid = checks.find((c) => !c.valid);
+      if (invalid) {
+        Alert.alert('Invalid Profile Stats', invalid.error || 'Please check your inputs.');
+        return;
+      }
+
       const plan = calculatePlan({
-        weight: parseFloat(editForm.weight) || 0,
-        height: parseFloat(editForm.height) || 0,
-        age: parseInt(editForm.age) || 0,
+        weight: weightKg,
+        height: heightCm,
+        age: ageNum,
         gender: editForm.gender as any,
         activityLevel: editForm.activityLevel as any,
         goal: editForm.goal as any,
-        targetWeight: editForm.goal !== 'maintain' ? parseFloat(editForm.targetWeight) : undefined,
-        weeks: editForm.goal !== 'maintain' ? parseInt(editForm.weeks) : undefined,
+        targetWeight,
+        weeks,
       });
 
       const { error } = await supabase
         .from('profiles')
         .update({
-          name: editForm.name,
-          weight_kg: parseFloat(editForm.weight),
-          height_cm: parseFloat(editForm.height),
-          age: parseInt(editForm.age),
+          name: editForm.name.trim() || null,
+          weight_kg: weightKg,
+          height_cm: heightCm,
+          age: ageNum,
           gender: editForm.gender,
           activity_level: editForm.activityLevel,
           goal: editForm.goal,
-          target_weight_kg: editForm.goal !== 'maintain' ? parseFloat(editForm.targetWeight) : null,
-          goal_weeks: editForm.goal !== 'maintain' ? parseInt(editForm.weeks) : null,
+          target_weight_kg: editForm.goal !== 'maintain' ? (targetWeight ?? null) : null,
+          goal_weeks: editForm.goal !== 'maintain' ? (weeks ?? null) : null,
           calorie_goal: plan.goalCalories,
           protein_goal_g: plan.protein,
           carbs_goal_g: plan.carbs,
@@ -230,14 +282,82 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
         .eq('id', user.id);
 
       if (error) throw error;
-      
-      queryClient.invalidateQueries({ queryKey: ['profile'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+
+      queryClient.invalidateQueries({ queryKey: queryKeys.profileRoot });
+      queryClient.invalidateQueries({ queryKey: queryKeys.dashboardRoot });
+      queryClient.invalidateQueries({ queryKey: queryKeys.dayStatsRoot });
+      queryClient.invalidateQueries({ queryKey: queryKeys.trendsRoot });
       setShowEditProfile(false);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+
+      if (plan.warningFloorHit || plan.warningCapped) {
+        Alert.alert(
+          'Plan Adjusted for Safety',
+          `Your daily target was set to ${plan.goalCalories} kcal/day (estimated ~${plan.estimatedWeeks} weeks).`
+        );
+      }
     } catch (error: any) {
-       Alert.alert("Error saving profile", error.message);
+      Alert.alert("Error saving profile", error.message);
     }
+  };
+
+  const handleExportData = async () => {
+    if (!user || isExporting) return;
+    setIsExporting(true);
+    try {
+      const [{ data: prof }, { data: meals }, { data: customFoods }] = await Promise.all([
+        supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
+        supabase.from('meals').select('*, meal_items(*, label_nutrients(*))').eq('user_id', user.id),
+        supabase.from('custom_foods').select('*').eq('user_id', user.id),
+      ]);
+
+      const exportPayload = {
+        profile: prof,
+        meals: meals || [],
+        custom_foods: customFoods || [],
+        exported_at: new Date().toISOString(),
+      };
+      await Share.share({
+        title: 'NutriTrack AI Data Export',
+        message: JSON.stringify(exportPayload, null, 2),
+      });
+    } catch (err: any) {
+      Alert.alert('Export Failed', err?.message || 'Could not export your data.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleDeleteAccount = () => {
+    if (!user || isDeletingAccount) return;
+    Alert.alert(
+      'Delete Account?',
+      'This permanently deletes your profile, meal history, and custom foods. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete Forever',
+          style: 'destructive',
+          onPress: async () => {
+            setIsDeletingAccount(true);
+            try {
+              const { error } = await supabase.functions.invoke('delete-account', {
+                method: 'POST',
+              });
+              if (error) throw error;
+              onLogout?.();
+            } catch (err: any) {
+              Alert.alert(
+                'Deletion Failed',
+                err?.message || 'Could not delete account. Please try again later.'
+              );
+            } finally {
+              setIsDeletingAccount(false);
+            }
+          },
+        },
+      ]
+    );
   };
 
   const toggleSection = (section: string) => {
@@ -440,8 +560,13 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
             <View className="bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden">
               <MenuItem icon={Bell} label="Notifications" onClick={() => toggleSection("notifications")} isFirst />
               <MenuItem icon={Globe} label="Units & Language" badge="Metric" onClick={() => toggleSection("units")} />
-              <MenuItem icon={Shield} label="Privacy & Security" onClick={() => toggleSection("privacy")} />
-              <MenuItem icon={HelpCircle} label="Help & Support" isLast />
+              <MenuItem icon={Shield} label="Privacy & Data" onClick={() => toggleSection("privacy")} />
+              <MenuItem
+                icon={HelpCircle}
+                label="Medical Disclaimer"
+                onClick={() => setShowDisclaimer(true)}
+                isLast
+              />
             </View>
           </View>
 
@@ -626,15 +751,19 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
           className="absolute inset-0 z-40 bg-black/60"
         >
           <Pressable className="flex-1" onPress={() => setExpandedSection(null)} />
-          <Animated.View
-            entering={SlideInDown.duration(300).springify()}
-            exiting={SlideOutDown.duration(300)}
-            style={{ 
-              paddingBottom: Math.max(insets.bottom, 24),
-              maxHeight: SCREEN_HEIGHT * 0.8 
-            }}
-            className="absolute bottom-0 left-0 right-0 bg-zinc-900 rounded-t-3xl p-6 border-t border-zinc-800 shadow-2xl overflow-hidden"
-          >
+          <GestureDetector gesture={settingsSheet.gesture}>
+            <Animated.View
+              entering={SlideInDown.duration(260)}
+              exiting={SlideOutDown.duration(200)}
+              style={[
+                settingsSheet.animatedStyle,
+                {
+                  paddingBottom: Math.max(insets.bottom, 24),
+                  maxHeight: SCREEN_HEIGHT * 0.8
+                },
+              ]}
+              className="absolute bottom-0 left-0 right-0 bg-zinc-900 rounded-t-3xl p-6 border-t border-zinc-800 overflow-hidden"
+            >
             <View className="w-12 h-1 bg-zinc-700 rounded-full self-center mb-6 opacity-50" />
             
             <View className="flex-row justify-between items-center mb-6">
@@ -648,11 +777,11 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
               <View className="pb-8">
                 {expandedSection === "notifications" && (
                   <View>
-                    <Text className="text-xs font-medium text-zinc-400 mb-3 uppercase tracking-wider">Notifications</Text>
+                    <Text className="text-xs font-medium text-zinc-400 mb-3 uppercase tracking-wider">Notifications (saved on device)</Text>
                     <View className="flex-col gap-2">
-                      <SettingToggle label="Daily Reminders" enabled={notificationSettings.dailyReminders} onToggle={(v: boolean) => setNotificationSettings(s => ({...s, dailyReminders: v}))} />
-                      <SettingToggle label="Meal Logging Alerts" enabled={notificationSettings.mealAlerts} onToggle={(v: boolean) => setNotificationSettings(s => ({...s, mealAlerts: v}))} />
-                      <SettingToggle label="Goal Progress Updates" enabled={notificationSettings.goalUpdates} onToggle={(v: boolean) => setNotificationSettings(s => ({...s, goalUpdates: v}))} />
+                      <SettingToggle label="Daily Reminders" enabled={notificationSettings.dailyReminders} onToggle={(v: boolean) => { const next = {...notificationSettings, dailyReminders: v}; setNotificationSettings(next); persistPrefs({ notificationSettings: next }); }} />
+                      <SettingToggle label="Meal Logging Alerts" enabled={notificationSettings.mealAlerts} onToggle={(v: boolean) => { const next = {...notificationSettings, mealAlerts: v}; setNotificationSettings(next); persistPrefs({ notificationSettings: next }); }} />
+                      <SettingToggle label="Goal Progress Updates" enabled={notificationSettings.goalUpdates} onToggle={(v: boolean) => { const next = {...notificationSettings, goalUpdates: v}; setNotificationSettings(next); persistPrefs({ notificationSettings: next }); }} />
                     </View>
                   </View>
                 )}
@@ -670,13 +799,55 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
                 )}
 
                 {expandedSection === "privacy" && (
-                  <View>
-                    <Text className="text-xs font-medium text-zinc-400 mb-3 uppercase tracking-wider">Privacy & Security</Text>
-                    <View className="flex-col gap-2">
-                      <SettingToggle label="Private Profile" enabled={privacySettings.privateProfile} onToggle={(v: boolean) => setPrivacySettings(s => ({...s, privateProfile: v}))} />
-                      <SettingToggle label="Show in Leaderboard" enabled={privacySettings.showInLeaderboard} onToggle={(v: boolean) => setPrivacySettings(s => ({...s, showInLeaderboard: v}))} />
-                      <SettingToggle label="Data Sharing" enabled={privacySettings.dataSharing} onToggle={(v: boolean) => setPrivacySettings(s => ({...s, dataSharing: v}))} />
-                      <SettingToggle label="Biometric Lock" enabled={privacySettings.biometricLock} onToggle={(v: boolean) => setPrivacySettings(s => ({...s, biometricLock: v}))} />
+                  <View className="gap-4">
+                    <View>
+                      <Text className="text-xs font-medium text-zinc-400 mb-3 uppercase tracking-wider">Privacy & Security (saved on device)</Text>
+                      <View className="flex-col gap-2">
+                        <SettingToggle label="Private Profile" enabled={privacySettings.privateProfile} onToggle={(v: boolean) => { const next = {...privacySettings, privateProfile: v}; setPrivacySettings(next); persistPrefs({ privacySettings: next }); }} />
+                        <SettingToggle label="Show in Leaderboard" enabled={privacySettings.showInLeaderboard} onToggle={(v: boolean) => { const next = {...privacySettings, showInLeaderboard: v}; setPrivacySettings(next); persistPrefs({ privacySettings: next }); }} />
+                        <SettingToggle label="Data Sharing" enabled={privacySettings.dataSharing} onToggle={(v: boolean) => { const next = {...privacySettings, dataSharing: v}; setPrivacySettings(next); persistPrefs({ privacySettings: next }); }} />
+                        <SettingToggle label="Biometric Lock" enabled={privacySettings.biometricLock} onToggle={(v: boolean) => { const next = {...privacySettings, biometricLock: v}; setPrivacySettings(next); persistPrefs({ privacySettings: next }); }} />
+                      </View>
+                    </View>
+
+                    <View className="gap-2 pt-2 border-t border-zinc-800">
+                      <Pressable
+                        onPress={() => Linking.openURL(PRIVACY_POLICY_URL).catch(() => Alert.alert('Unavailable', 'Could not open Privacy Policy URL.'))}
+                        className="w-full p-4 bg-zinc-800 border border-zinc-700 rounded-xl flex-row items-center justify-between"
+                      >
+                        <Text className="text-sm font-medium text-white">Privacy Policy</Text>
+                        <ChevronRight size={16} color="#a1a1aa" />
+                      </Pressable>
+
+                      <Pressable
+                        onPress={() => setShowDisclaimer(true)}
+                        className="w-full p-4 bg-zinc-800 border border-zinc-700 rounded-xl flex-row items-center justify-between"
+                      >
+                        <Text className="text-sm font-medium text-white">Medical Disclaimer</Text>
+                        <ChevronRight size={16} color="#a1a1aa" />
+                      </Pressable>
+
+                      <Pressable
+                        onPress={handleExportData}
+                        disabled={isExporting}
+                        className="w-full p-4 bg-zinc-800 border border-zinc-700 rounded-xl flex-row items-center justify-between"
+                      >
+                        <Text className="text-sm font-medium text-green-400">
+                          {isExporting ? "Exporting..." : "Export My Data (JSON)"}
+                        </Text>
+                        <ChevronRight size={16} color="#22c55e" />
+                      </Pressable>
+
+                      <Pressable
+                        onPress={handleDeleteAccount}
+                        disabled={isDeletingAccount}
+                        className="w-full p-4 bg-red-500/10 border border-red-500/30 rounded-xl flex-row items-center justify-between"
+                      >
+                        <Text className="text-sm font-medium text-red-400">
+                          {isDeletingAccount ? "Deleting..." : "Delete My Account"}
+                        </Text>
+                        <ChevronRight size={16} color="#ef4444" />
+                      </Pressable>
                     </View>
                   </View>
                 )}
@@ -686,9 +857,15 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
             <Pressable onPress={() => setExpandedSection(null)} className="w-full mt-4 bg-green-500 py-4 rounded-full items-center">
               <Text className="text-black font-bold text-base">Done</Text>
             </Pressable>
-          </Animated.View>
+            </Animated.View>
+          </GestureDetector>
         </Animated.View>
       )}
+      <MedicalDisclaimerModal
+        visible={showDisclaimer}
+        readOnly
+        onClose={() => setShowDisclaimer(false)}
+      />
     </View>
   );
 }

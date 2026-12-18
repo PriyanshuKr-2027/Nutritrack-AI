@@ -1,12 +1,14 @@
 import React, { useEffect } from "react";
 import { View, Pressable, StyleSheet } from "react-native";
 import { Feather } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
   withSpring,
   interpolate,
 } from "react-native-reanimated";
+import { FLUID_SPRING, PRESS_SPRING, hapticSelection } from "../lib/motion";
 
 interface BottomNavProps {
   activeTab: string;
@@ -41,31 +43,28 @@ function TabItem({
   const activeAnim = useSharedValue(isActive ? 1 : 0);
 
   useEffect(() => {
-    activeAnim.value = withSpring(isActive ? 1 : 0, {
-      stiffness: 300,
-      damping: 20,
-    });
+    activeAnim.value = withSpring(isActive ? 1 : 0, FLUID_SPRING);
   }, [isActive, activeAnim]);
 
   const animatedIconStyle = useAnimatedStyle(() => {
     return {
       transform: [
-        { scale: interpolate(activeAnim.value, [0, 1], [1, 1.1]) },
-        { translateY: interpolate(activeAnim.value, [0, 1], [0, -2]) },
+        { scale: interpolate(activeAnim.value, [0, 1], [1, 1.08]) },
+        { translateY: interpolate(activeAnim.value, [0, 1], [0, -1.5]) },
       ],
     };
   });
 
   const animatedTextStyle = useAnimatedStyle(() => {
     return {
-      opacity: interpolate(activeAnim.value, [0, 1], [0.7, 1]),
+      opacity: interpolate(activeAnim.value, [0, 1], [0.65, 1]),
     };
   });
 
   const bgStyle = useAnimatedStyle(() => {
     return {
       opacity: activeAnim.value,
-      transform: [{ scale: interpolate(activeAnim.value, [0, 1], [0.8, 1]) }],
+      transform: [{ scale: interpolate(activeAnim.value, [0, 1], [0.92, 1]) }],
     };
   });
 
@@ -78,10 +77,21 @@ function TabItem({
 
   return (
     <AnimatedPressable
-      onPress={onPress}
-      onPressIn={() => (scale.value = withSpring(0.9))}
-      onPressOut={() => (scale.value = withSpring(1))}
-      className="flex-col items-center justify-center w-16 h-full space-y-1 relative"
+      onPress={() => {
+        if (!isActive) hapticSelection();
+        onPress();
+      }}
+      onPressIn={() => {
+        scale.value = withSpring(0.96, PRESS_SPRING);
+      }}
+      onPressOut={() => {
+        scale.value = withSpring(1, PRESS_SPRING);
+      }}
+      hitSlop={6}
+      accessibilityRole="tab"
+      accessibilityLabel={tab.label}
+      accessibilityState={{ selected: isActive }}
+      className="flex-col items-center justify-center min-w-[64px] h-full relative"
       style={[{ transform: [{ scale }] }]}
     >
       {/* Background pill for active tab */}
@@ -117,8 +127,12 @@ function TabItem({
 }
 
 export function BottomNav({ activeTab, setActiveTab }: BottomNavProps) {
+  const insets = useSafeAreaInsets();
   return (
-    <View className="bg-black border-t border-zinc-900 pb-safe pt-1 px-6 z-30">
+    <View
+      className="bg-black border-t border-zinc-900 pt-1 px-6 z-30"
+      style={{ paddingBottom: Math.max(insets.bottom, 8) }}
+    >
       <View className="flex-row justify-between items-center h-16">
         {TABS.map((tab) => (
           <TabItem

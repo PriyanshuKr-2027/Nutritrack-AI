@@ -2,12 +2,13 @@ import React from "react";
 import { View, Text, Pressable, StyleSheet } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
   FadeIn,
-  FadeOut,
   SlideInRight,
   SlideOutRight,
 } from "react-native-reanimated";
+import { TABULAR_NUMS } from "../lib/motion";
 
 interface StreakScreenProps {
   isOpen: boolean;
@@ -15,6 +16,7 @@ interface StreakScreenProps {
   currentStreak: number;
   longestStreak: number;
   daysThisWeek: number;
+  weekLoggedFlags?: boolean[]; // Mon..Sun booleans
   totalDaysLogged: number;
 }
 
@@ -42,9 +44,14 @@ export function StreakScreen({
   currentStreak,
   longestStreak,
   daysThisWeek,
+  weekLoggedFlags,
   totalDaysLogged,
 }: StreakScreenProps) {
+  const insets = useSafeAreaInsets();
   if (!isOpen) return null;
+
+  const todayJsDay = new Date().getDay(); // 0=Sun..6=Sat
+  const todayMonIndex = (todayJsDay + 6) % 7;
 
   const getMotivationalMessage = (streak: number) => {
     if (streak === 0) return "Start your streak today! 🚀";
@@ -64,19 +71,23 @@ export function StreakScreen({
 
   return (
     <Animated.View
-      entering={SlideInRight.springify().damping(25).stiffness(300)}
-      exiting={SlideOutRight.springify().damping(25).stiffness(300)}
+      entering={SlideInRight.duration(260)}
+      exiting={SlideOutRight.duration(220)}
       style={[StyleSheet.absoluteFill, { backgroundColor: "black", zIndex: 50, elevation: 5 }]}
       className="flex flex-col overflow-hidden"
     >
       {/* Header */}
-      <View className="px-6 pt-16 pb-6 relative">
+      <View
+        className="px-6 pb-6 relative"
+        style={{ paddingTop: Math.max(insets.top, 16) + 8 }}
+      >
         <Pressable
           onPress={() => {
             Haptics.selectionAsync();
             onClose();
           }}
-          className="absolute left-4 top-16 p-2 -ml-2 rounded-full"
+          style={{ top: Math.max(insets.top, 16) + 4 }}
+          className="absolute left-4 p-2 -ml-2 rounded-full"
         >
           <Feather name="x" size={24} color="white" />
         </Pressable>
@@ -95,7 +106,7 @@ export function StreakScreen({
         >
           <Feather name="activity" size={48} color="#f97316" style={{ marginBottom: 16 }} />
 
-          <Text className="text-7xl font-black text-white leading-none mb-2">{currentStreak}</Text>
+          <Text style={[TABULAR_NUMS, { letterSpacing: -2 }]} className="text-7xl font-black text-white leading-none mb-2">{currentStreak}</Text>
           <Text className="text-xl text-orange-400 font-bold uppercase tracking-wider">
             Day{currentStreak !== 1 ? "s" : ""} Streak
           </Text>
@@ -156,8 +167,8 @@ export function StreakScreen({
           <Text className="text-sm font-bold text-white mb-4">This Week</Text>
           <View className="flex-row justify-between">
             {["M", "T", "W", "T", "F", "S", "S"].map((day, index) => {
-              const isLogged = index < daysThisWeek;
-              const isToday = index === daysThisWeek - 1;
+              const isLogged = weekLoggedFlags ? Boolean(weekLoggedFlags[index]) : index < daysThisWeek;
+              const isToday = index === todayMonIndex;
 
               return (
                 <View

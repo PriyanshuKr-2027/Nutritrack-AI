@@ -1,19 +1,15 @@
 #!/usr/bin/env node
 // ─────────────────────────────────────────────────────────────────────────────
-// scripts/seed_usda_foods.js  (v2 — no service-role key needed)
+// scripts/seed_usda_foods.js
 //
 // Reads one or more USDA FoodData Central JSON files, extracts nutrition data,
-// and writes it directly into usda_foods via the Supabase REST API (anon key
-// is fine because the script runs server-side where RLS is bypassed by default
-// when using the service-role key, OR we can use direct pg insertion).
-//
-// This version uses the @supabase/supabase-js client with the SERVICE ROLE KEY
-// which bypasses RLS.  Set it via env or CLI arg 3.
+// and upserts it into usda_foods using @supabase/supabase-js with the
+// SERVICE ROLE KEY (required to bypass RLS).
 //
 // Usage:
+//   SUPABASE_URL=https://<project>.supabase.co
+//   SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
 //   node scripts/seed_usda_foods.js <json-file-path> [--limit=5000]
-//     SUPABASE_URL=...
-//     SUPABASE_SERVICE_ROLE_KEY=...
 //
 // JSON files accepted:
 //   - Foundation Foods  (FoundationFoods array)
@@ -28,12 +24,12 @@ const { createClient } = require('@supabase/supabase-js');
 
 // ── Config (edit these or set env vars) ──────────────────────────────────────
 
-const SUPABASE_URL             = process.env.SUPABASE_URL
-                                   || 'https://ehbkgvhiexvxzalrzzin.supabase.co';
+const SUPABASE_URL              = process.env.SUPABASE_URL || '';
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-const USDA_JSON_PATH           = process.env.USDA_JSON_PATH || process.argv[2] || '';
-const BATCH_SIZE               = 500;
-const TARGET                   = parseInt(process.env.LIMIT || '') || 5000;
+const USDA_JSON_PATH            = process.env.USDA_JSON_PATH || process.argv[2] || '';
+const BATCH_SIZE                = 500;
+const limitArg                  = process.argv.find((a) => a.startsWith('--limit='));
+const TARGET                    = parseInt(limitArg ? limitArg.split('=')[1] : process.env.LIMIT || '', 10) || 5000;
 
 // USDA FDC nutrient IDs
 const NID = { ENERGY: 1008, PROTEIN: 1003, CARBS: 1005, FAT: 1004 };
@@ -86,7 +82,7 @@ function toRow(food) {
   const nutrients = food.foodNutrients || food.nutrients || [];
 
   const calories = getNutrient(nutrients, NID.ENERGY);
-  if (calories == null || calories <= 0) return null;    // skip if no energy data
+  if (calories == null || calories < 0) return null;    // allow 0 kcal items (water, black tea/coffee)
 
   return {
     name,
@@ -123,6 +119,13 @@ async function seedFile(supabase, jsonPath, rows, seen) {
 }
 
 async function main() {
+  if (!SUPABASE_URL) {
+    console.error('❌  Missing SUPABASE_URL');
+    console.error('    Set it as an env var before running:');
+    console.error('    $env:SUPABASE_URL = "https://<project>.supabase.co"');
+    process.exit(1);
+  }
+
   if (!SUPABASE_SERVICE_ROLE_KEY) {
     console.error('❌  Missing SUPABASE_SERVICE_ROLE_KEY');
     console.error('    Set it as an env var before running:');
@@ -137,8 +140,8 @@ async function main() {
   if (USDA_JSON_PATH && fs.existsSync(USDA_JSON_PATH)) {
     jsonFiles.push(USDA_JSON_PATH);
   } else {
-    // Auto-find extracted files
-    const extractDir = path.join(__dirname, '..', '..', '..', '..', 'usda_extracted');
+    // Auto-find extracted files relative to repository root
+    const extractDir = path.join(__dirname, '..', '..', 'usda_extracted');
     if (fs.existsSync(extractDir)) {
       (function walk(d) {
         for (const f of fs.readdirSync(d)) {

@@ -1,7 +1,13 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { View, Text, StyleSheet } from "react-native";
-import Animated, { useAnimatedProps, withTiming } from "react-native-reanimated";
+import Animated, {
+  ReduceMotion,
+  useAnimatedProps,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
 import Svg, { Circle } from "react-native-svg";
+import { TABULAR_NUMS } from "../lib/motion";
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
@@ -20,34 +26,42 @@ export function CircularProgress({
 }: CircularProgressProps) {
   const radius = (size - strokeWidth) / 2;
   const circumference = radius * 2 * Math.PI;
-  const progress = Math.min(Math.max(value / max, 0), 1);
-  const strokeDashoffset = circumference - progress * circumference;
+  const safeMax = Math.max(1, Number.isFinite(max) ? max : 1);
+  const safeValue = Number.isFinite(value) ? value : 0;
+  const progress = Math.min(Math.max(safeValue / safeMax, 0), 1);
+  const targetOffset = circumference - progress * circumference;
 
-  const animatedProps = useAnimatedProps(() => {
-    return {
-      strokeDashoffset: withTiming(strokeDashoffset, { duration: 1000 }),
-    };
-  });
+  const dashOffset = useSharedValue(circumference);
+
+  useEffect(() => {
+    dashOffset.value = withSpring(targetOffset, {
+      duration: 500,
+      dampingRatio: 1,
+      reduceMotion: ReduceMotion.System,
+    });
+  }, [targetOffset, dashOffset]);
+
+  const animatedProps = useAnimatedProps(() => ({
+    strokeDashoffset: dashOffset.value,
+  }));
 
   return (
     <View style={[{ width: size, height: size }, styles.container]}>
       <Svg width={size} height={size} style={styles.svg}>
-        {/* Background Circle */}
         <Circle
           cx={size / 2}
           cy={size / 2}
           r={radius}
-          stroke="#1f2937" // zinc-800
+          stroke="#1f2937"
           strokeWidth={strokeWidth}
           fill="transparent"
           strokeLinecap="round"
         />
-        {/* Foreground Circle */}
         <AnimatedCircle
           cx={size / 2}
           cy={size / 2}
           r={radius}
-          stroke="#22c55e" // green-500
+          stroke="#22c55e"
           strokeWidth={strokeWidth}
           fill="transparent"
           strokeDasharray={circumference}
@@ -56,8 +70,15 @@ export function CircularProgress({
         />
       </Svg>
       <View style={[StyleSheet.absoluteFill, styles.contentContainer]}>
-        <Text className="text-4xl font-bold text-white tracking-tight">{value}</Text>
-        <Text className="text-zinc-500 text-sm font-medium">kcal</Text>
+        <Text
+          style={[TABULAR_NUMS, { letterSpacing: -1, lineHeight: 42 }]}
+          className="text-4xl font-bold text-white"
+        >
+          {Math.round(safeValue)}
+        </Text>
+        <Text style={{ letterSpacing: 0.5 }} className="text-zinc-500 text-sm font-medium">
+          kcal
+        </Text>
       </View>
     </View>
   );

@@ -1,0 +1,101 @@
+-- IFCT 2017 Seed — Batch 3: Sides, Sweets, Rice Dishes, Breakfast, Fruits, Beverages
+INSERT INTO ifct_foods (name, local_names, calories_per_100g, protein_per_100g, carbs_per_100g, fat_per_100g, fiber_per_100g) VALUES
+
+-- ── CONDIMENTS & SIDES ───────────────────────────────────────────────────────
+('Raita (Plain)',               ARRAY['Dahi raita','Curd raita'],          62,  3.3,  5.7,  2.7, 0.4),
+('Boondi Raita',               ARRAY['Raita with boondi'],                 72,  3.5,  8.3,  2.4, 0.3),
+('Papad (Roasted)',            ARRAY['Roasted papadum','Pappadam'],        351, 22.6, 53.4,  4.4, 7.1),
+('Papad (Fried)',              ARRAY['Fried papadum'],                     498, 18.2, 54.6, 24.3, 5.8),
+('Green Chutney',              ARRAY['Hari chutney','Pudina-dhaniya chutney'], 73, 3.8, 7.7, 2.9, 4.2),
+('Red Chutney',                ARRAY['Lal chutney','Tomato-garlic chutney'], 158, 5.2, 18.3, 7.3, 5.7),
+('Tamarind Chutney',           ARRAY['Imli chutney','Sweet chutney'],     178,  1.1, 44.5,  0.4, 2.1),
+('Mango Pickle (Achar)',       ARRAY['Aam ka achar','Mango achar'],        99,  1.0,  8.8,  6.4, 3.0),
+('Mixed Pickle',               ARRAY['Miला achar','Mixed achar'],           82,  1.2, 10.0,  4.3, 3.5),
+('Mint Chutney',               ARRAY['Pudina chutney'],                    55,  2.4,  6.8,  1.8, 3.6),
+('Coriander Chutney',         ARRAY['Dhaniya chutney'],                   60,  2.6,  7.2,  2.0, 4.0),
+
+-- ── SWEETS & DESSERTS ────────────────────────────────────────────────────────
+('Gulab Jamun',                ARRAY['Kala jamun','Fried milk dumpling'],  387,  7.1, 61.7, 13.2, 0.4),
+('Jalebi',                     ARRAY['Imarti','Fried sugar syrup rings'],  396,  3.8, 71.3, 11.8, 0.2),
+('Kheer (Rice)',               ARRAY['Chawal ki kheer','Rice pudding'],    198,  5.4, 26.3,  8.9, 0.3),
+('Suji Halwa',                 ARRAY['Sooji halwa','Semolina pudding'],    390,  7.0, 57.0, 16.0, 1.2),
+('Gajar Halwa',                ARRAY['Carrot halwa','Mooli halwa'],        231,  4.1, 34.5, 10.2, 1.8),
+('Besan Ladoo',                ARRAY['Gram flour laddu','Boondi ladoo'],   456, 10.2, 54.2, 23.5, 2.1),
+('Motichoor Ladoo',            ARRAY['Motichur laddu'],                    432,  7.8, 62.4, 18.2, 0.8),
+('Barfi (Milk)',               ARRAY['Burfi','Milk fudge'],                405, 10.5, 54.2, 17.8, 0.2),
+('Rasgulla',                   ARRAY['Rasogolla','Sponge sandesh'],        186,  5.3, 35.8,  3.4, 0.1),
+('Rasmalai',                   ARRAY['Ras malai'],                         215,  7.8, 25.6, 10.2, 0.2),
+('Kulfi',                      ARRAY['Indian ice cream'],                  210,  5.2, 30.6,  8.5, 0.1),
+('Shrikhand',                  ARRAY['Hung curd sweet'],                   266,  6.3, 42.6,  9.1, 0.2),
+('Payasam (Kheer, South)',     ARRAY['Payasam','Pal payasam'],             186,  4.9, 23.5,  8.8, 0.4),
+('Mysore Pak',                 ARRAY['Mysurpa'],                           520, 10.2, 58.4, 30.4, 1.6),
+('Peda',                       ARRAY['Milk peda','Mathura peda'],          367,  9.8, 55.0, 13.6, 0.1),
+('Sandesh',                    ARRAY['Bengali sweet','Sondesh'],           321, 12.2, 40.4, 13.4, 0.1),
+
+-- ── RICE DISHES ──────────────────────────────────────────────────────────────
+('Chicken Biryani',            ARRAY['Murgh biryani','Dum biryani'],       195, 11.4, 26.1,  4.8, 0.9),
+('Veg Biryani',                ARRAY['Vegetable biryani'],                 167,  4.7, 30.1,  3.9, 1.5),
+('Lamb Biryani',               ARRAY['Mutton biryani','Gosht biryani'],    217, 12.4, 24.5,  7.6, 0.8),
+('Vegetable Pulao',            ARRAY['Veg pulav','Veg pilaf'],             177,  4.3, 33.1,  3.9, 1.0),
+('Peas Pulao',                 ARRAY['Matar pulao'],                       180,  5.2, 33.9,  3.4, 1.6),
+('Khichdi',                    ARRAY['Dal khichdi','Moong khichdi'],       131,  5.5, 22.9,  2.3, 1.5),
+('Curd Rice',                  ARRAY['Dahi chawal','Thayir sadam'],        117,  3.9, 20.3,  2.9, 0.4),
+('Lemon Rice',                 ARRAY['Chitranna','Nimmakaya annam'],       154,  2.9, 30.8,  2.6, 0.8),
+('Tomato Rice',                ARRAY['Thakkali sadam'],                    159,  3.2, 31.4,  2.8, 1.0),
+('Coconut Rice',               ARRAY['Thengai sadam','Nariyali chawal'],   191,  3.5, 34.2,  5.2, 1.3),
+('Tamarind Rice',              ARRAY['Puliyodarai','Puli sadam'],          183,  3.4, 33.5,  4.6, 1.5),
+
+-- ── BREAKFAST ────────────────────────────────────────────────────────────────
+('Poha (Batata)',              ARRAY['Aloo poha','Maharashtra poha'],      172,  3.5, 33.2,  3.5, 1.5),
+('Sheera',                     ARRAY['Suji sheera','Halwa breakfast'],     248,  3.7, 38.9, 10.2, 0.7),
+('Paratha Aloo (Breakfast)',   ARRAY['Aloo ka paratha'], 261, 5.8, 38.3, 10.1, 1.8),
+('Anda Bhurji',                ARRAY['Egg bhurji','Scrambled masala eggs'], 195, 13.8, 4.0, 13.4, 0.8),
+('Bread Omelette',             ARRAY['Omelette bread toast'],              242, 11.2, 22.6, 11.2, 0.8),
+('Idli Sambar Combo',          ARRAY['Idly sambhar'],                      108,  3.9, 18.6,  1.5, 1.4),
+('Masala Omelette',            ARRAY['Spicy egg omelette'],               166, 11.2,  3.6, 12.2, 0.7),
+
+-- ── BEVERAGES ────────────────────────────────────────────────────────────────
+('Masala Chai (with milk)',    ARRAY['Indian tea','Chai','Cutting chai'],   44,  1.6,  5.9,  1.8, 0.1),
+('Black Tea',                  ARRAY['Kali chai','Adrak chai (no milk)'],   1,  0.1,  0.3,  0.0, 0.0),
+('Black Coffee',               ARRAY['Filter coffee (no milk)','Kaapi'],    2,  0.3,  0.0,  0.0, 0.0),
+('Sugarcane Juice',            ARRAY['Ganne ka ras'],                       42,  0.2, 10.3,  0.1, 0.1),
+('Mango Lassi',                ARRAY['Aam ki lassi'],                      105,  2.8, 20.0,  2.2, 0.5),
+('Rose Sharbat',               ARRAY['Rooh afza','Rose syrup drink'],       60,  0.1, 14.9,  0.0, 0.0),
+('Nariyal Pani',               ARRAY['Coconut water','Tender coconut'],     19,  0.7,  3.7,  0.2, 1.1),
+
+-- ── FRUITS (COMMON INDIAN) ────────────────────────────────────────────────────
+('Mango (Alphonso)',           ARRAY['Hapus aam','Chausa'],                 70,  0.6, 17.0,  0.4, 1.8),
+('Banana (Ripe)',              ARRAY['Kela','Paka kela'],                    89,  1.1, 22.8,  0.3, 2.6),
+('Guava',                      ARRAY['Amrood','Peru'],                       51,  2.5, 11.3,  0.3, 5.4),
+('Papaya',                     ARRAY['Papita'],                              43,  0.5, 10.8,  0.3, 1.7),
+('Apple',                      ARRAY['Seb'],                                 52,  0.3, 13.8,  0.2, 2.4),
+('Watermelon',                 ARRAY['Tarbuj'],                              30,  0.6,  7.5,  0.2, 0.4),
+('Orange',                     ARRAY['Santra','Narangi'],                    47,  0.9, 11.8,  0.1, 2.4),
+('Grapes (Black)',             ARRAY['Kali angoor'],                         69,  0.6, 17.2,  0.3, 0.9),
+('Pomegranate',                ARRAY['Anar'],                                83,  1.7, 18.7,  1.2, 4.0),
+('Chickoo (Sapota)',           ARRAY['Sapodilla','Chiku'],                   94,  0.7, 21.4,  1.1, 5.9),
+('Lychee',                     ARRAY['Litchi'],                              66,  0.8, 16.5,  0.4, 1.3),
+('Amla (Indian Gooseberry)',   ARRAY['Awla','Nellikai'],                     45,  0.5, 10.2,  0.1, 3.4),
+
+-- ── COMMON VEGETABLES ────────────────────────────────────────────────────────
+('Potato (Raw)',               ARRAY['Aloo','Batata'],                       97,  1.6, 22.6,  0.1, 3.5),
+('Tomato (Raw)',               ARRAY['Tamatar'],                             20,  0.9,  3.9,  0.2, 1.2),
+('Onion (Raw)',                ARRAY['Pyaz','Kanda'],                        40,  1.1,  9.3,  0.1, 1.7),
+('Spinach (Raw)',              ARRAY['Palak'],                               23,  2.7,  3.3,  0.7, 0.6),
+('Cauliflower (Raw)',          ARRAY['Gobhi','Phool gobi'],                  25,  1.9,  4.9,  0.4, 2.4),
+('Peas (Green, Raw)',          ARRAY['Matar','Hari matar'],                  81,  5.4, 14.5,  0.4, 5.1),
+('Capsicum (Green)',           ARRAY['Shimla mirch','Bell pepper'],           25,  1.3,  4.4,  0.3, 1.7),
+('Bitter Gourd',               ARRAY['Karela'],                              22,  1.6,  4.3,  0.2, 2.8),
+('Bottle Gourd (Raw)',         ARRAY['Lauki','Ghia'],                        12,  0.6,  2.5,  0.1, 0.5),
+('Brinjal (Eggplant)',         ARRAY['Baingan','Kathirikkai'],               25,  1.4,  5.5,  0.3, 2.5),
+('Cabbage (Raw)',              ARRAY['Band gobi','Patta gobi'],              25,  1.8,  4.6,  0.1, 1.8),
+('Cucumber (Raw)',             ARRAY['Kheera','Kakdi'],                      15,  0.7,  3.0,  0.1, 0.5),
+('Carrot (Raw)',               ARRAY['Gajar'],                               41,  0.9,  9.6,  0.2, 2.8),
+('Radish (Raw)',               ARRAY['Mooli','Muli'],                        16,  0.7,  3.4,  0.1, 0.8),
+('Lady Finger (Okra, Raw)',    ARRAY['Bhindi'],                              33,  2.2,  7.0,  0.2, 3.2),
+('Drumstick (Moringa)',        ARRAY['Sahjan','Murungakkai'],                26,  2.5,  3.7,  0.1, 4.8),
+('Sweet Potato',               ARRAY['Shakarkand'],                         86,  1.2, 20.1,  0.3, 3.0),
+('Curry Leaves',               ARRAY['Kadi patta','Meetha neem'],          108,  6.1, 18.7,  1.0, 6.4),
+('Coconut (Fresh)',            ARRAY['Nariyal','Thengai'],                  354,  3.3,  6.4, 33.5, 9.0)
+
+ON CONFLICT DO NOTHING;;

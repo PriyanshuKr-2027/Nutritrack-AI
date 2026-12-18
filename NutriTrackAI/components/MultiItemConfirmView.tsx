@@ -5,6 +5,7 @@ import Animated, { FadeIn, FadeOut, Layout } from "react-native-reanimated";
 import Slider from "@react-native-community/slider";
 import { ImageWithFallback } from "./ImageWithFallback";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { TABULAR_NUMS, hapticSelection } from "../lib/motion";
 import type { FoodItem } from "../lib/nutritionLookup";
 import type { CachedMealPattern } from "../lib/mealCache";
 
@@ -31,19 +32,28 @@ export function MultiItemConfirmView({
   const [showCache, setShowCache] = useState<boolean>(!!cacheMatch);
   const insets = useSafeAreaInsets();
 
+  React.useEffect(() => {
+    setItems(initialItems);
+  }, [initialItems]);
+
   const handleQuantityChange = (id: string, newQuantity: number) => {
-    if (newQuantity < 1) return;
-    setItems((prevItems) =>
-      prevItems.map((item) =>
+    const rounded = Math.round(newQuantity * 2) / 2;
+    if (rounded < 0.5) return;
+    setItems((prevItems) => {
+      const target = prevItems.find((i) => i.id === id);
+      if (target && target.quantity !== rounded) {
+        hapticSelection();
+      }
+      return prevItems.map((item) =>
         item.id === id
           ? {
               ...item,
-              quantity: newQuantity,
-              calories: Math.round(item.caloriesPerUnit * newQuantity),
+              quantity: rounded,
+              calories: Math.round(((item.defaultWeight * rounded) / 100) * item.calories_per_100g),
             }
           : item
-      )
-    );
+      );
+    });
   };
 
   const handleRemoveItem = (id: string) => {
@@ -70,7 +80,10 @@ export function MultiItemConfirmView({
           
           <View className="bg-zinc-950 w-full rounded-2xl p-4 my-4">
             {cacheMatch.items.map((item, idx) => (
-              <View key={idx} className="flex-row justify-between mb-2 last:mb-0">
+              <View
+                key={item.id || idx}
+                className={`flex-row justify-between ${idx < cacheMatch.items.length - 1 ? "mb-2" : ""}`}
+              >
                 <Text className="text-zinc-300 text-base">{item.quantity}x {item.name}</Text>
                 <Text className="text-zinc-500">{item.calories} kcal</Text>
               </View>
@@ -147,7 +160,10 @@ export function MultiItemConfirmView({
               <Text className="text-sm text-green-400 font-medium mb-1">
                 Total Meal
               </Text>
-              <Text className="text-4xl font-bold text-white">
+              <Text
+                style={[TABULAR_NUMS, { letterSpacing: -1, lineHeight: 42 }]}
+                className="text-4xl font-bold text-white"
+              >
                 {totalCalories}
               </Text>
             </View>
@@ -173,9 +189,9 @@ export function MultiItemConfirmView({
           {items.map((item) => (
             <Animated.View
               key={item.id}
-              layout={Layout.springify().damping(20).stiffness(200)}
-              entering={FadeIn.springify().damping(20).stiffness(200)}
-              exiting={FadeOut.duration(200)}
+              layout={Layout.duration(220)}
+              entering={FadeIn.duration(220)}
+              exiting={FadeOut.duration(180)}
               className="bg-zinc-900 border border-zinc-800 rounded-3xl p-5 relative overflow-hidden mb-4"
             >
               {/* Delete Button */}
@@ -198,9 +214,19 @@ export function MultiItemConfirmView({
                   />
                 </View>
                 <View className="flex-1 pr-8">
-                  <Text className="font-semibold text-base text-white mb-1">
-                    {item.name}
-                  </Text>
+                  <View className="flex-row items-center gap-2 flex-wrap mb-1">
+                    <Text className="font-semibold text-base text-white">
+                      {item.name}
+                    </Text>
+                    {item.food_source === "ai_generated" && (
+                      <View className="bg-amber-500/15 border border-amber-500/40 rounded-full px-2 py-0.5 flex-row items-center gap-1">
+                        <Feather name="cpu" size={10} color="#f59e0b" />
+                        <Text className="text-[10px] font-medium text-amber-400">
+                          AI-estimated
+                        </Text>
+                      </View>
+                    )}
+                  </View>
                   <Text className="text-sm text-zinc-500">{item.unit}</Text>
                 </View>
               </View>
@@ -211,15 +237,15 @@ export function MultiItemConfirmView({
                   <Text className="text-xs text-zinc-500 uppercase tracking-wider font-medium">
                     Quantity
                   </Text>
-                  <Text className="text-lg font-bold text-green-400">
+                  <Text style={TABULAR_NUMS} className="text-lg font-bold text-green-400">
                     {item.quantity}
                   </Text>
                 </View>
                 <Slider
                   style={{ width: "100%", height: 40 }}
-                  minimumValue={1}
+                  minimumValue={0.5}
                   maximumValue={10}
-                  step={1}
+                  step={0.5}
                   value={item.quantity}
                   onValueChange={(val) => handleQuantityChange(item.id, val)}
                   minimumTrackTintColor="#22c55e"
@@ -234,7 +260,7 @@ export function MultiItemConfirmView({
                   Calories
                 </Text>
                 <View className="flex-row items-baseline gap-1">
-                  <Text className="text-xl font-bold text-white">
+                  <Text style={TABULAR_NUMS} className="text-xl font-bold text-white">
                     {item.calories}
                   </Text>
                   <Text className="text-sm text-zinc-500">kcal</Text>

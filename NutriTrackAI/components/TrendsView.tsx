@@ -1,144 +1,264 @@
-import React, { useState } from "react";
-import { View, Text, Pressable, ScrollView, Dimensions } from "react-native";
+import React, { useMemo, useState } from "react";
+import { View, Text, Pressable, ScrollView, Dimensions, ActivityIndicator } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import Svg, { Defs, LinearGradient, Stop, Path, Line, Text as SvgText, G, Circle, Rect } from "react-native-svg";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useQuery } from "@tanstack/react-query";
+import Svg, { Defs, LinearGradient, Stop, Path, Line, Text as SvgText, G, Circle } from "react-native-svg";
 import Animated, { FadeIn } from "react-native-reanimated";
+import { supabase, useSession } from "../lib/supabase";
+import {
+  getLocalDateString,
+  getLocalDateKeyFromIso,
+  getLocalDayRangeUtc,
+  shiftLocalDate,
+  parseLocalDate,
+} from "../lib/dateUtils";
+import { queryKeys } from "../lib/queryKeys";
+import { TABULAR_NUMS, hapticSelection } from "../lib/motion";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
-
-// Mock data for the chart (7 days of calorie data)
-const mockData7DaysReal = [
-  { day: "Tue", value: 1750, date: "Tue, 06 Feb" },
-  { day: "Wed", value: 1850, date: "Wed, 07 Feb" },
-  { day: "Thu", value: 1920, date: "Thu, 08 Feb" },
-  { day: "Fri", value: 2100, date: "Fri, 09 Feb" },
-  { day: "Sat", value: 2450, date: "Sat, 10 Feb" },
-  { day: "Mon", value: 1920, date: "Mon, 12 Feb" },
-  { day: "Sun", value: 1680, date: "Sun, 13 Feb" },
-];
-
-const mockData7Days = mockData7DaysReal;
-
-// Generate 30 days of realistic calorie data
-const mockData30Days = Array.from({ length: 30 }, (_, i) => {
-  const dayNum = i + 1;
-  const date = new Date(2024, 0, dayNum);
-  const dayName = date.toLocaleDateString("en-US", { weekday: "short" });
-  const dateStr = date.toLocaleDateString("en-US", { month: "short", day: "2-digit" });
-
-  const isWeekend = date.getDay() === 0 || date.getDay() === 6;
-  const baseCalories = isWeekend ? 2100 : 1900;
-  const variation = Math.sin(dayNum / 3) * 300 + Math.random() * 200;
-  const value = Math.round(baseCalories + variation);
-
-  return {
-    day: dayNum.toString(),
-    value: Math.max(1600, Math.min(2600, value)),
-    date: `${dayName}, ${dateStr}`,
-  };
-});
 
 type MetricType = "calories" | "protein" | "carbs" | "fat";
 type PeriodType = "7days" | "30days";
 
-export function TrendsView() {
+interface DailyPoint {
+  dateKey: string;
+  day: string;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  logged: boolean;
+}
+
+const METRIC_META: Record<
+  MetricType,
+  { label: string; unit: string; color: string; textClass: string; lineClass: string }
+> = {
+  calories: { label: "Calories", unit: "kcal", color: "#22c55e", textClass: "text-white", lineClass: "bg-white" },
+  protein: { label: "Protein", unit: "g", color: "#22d3ee", textClass: "text-cyan-400", lineClass: "bg-cyan-400" },
+  carbs: { label: "Carbs", unit: "g", color: "#facc15", textClass: "text-yellow-400", lineClass: "bg-yellow-400" },
+  fat: { label: "Fat", unit: "g", color: "#3b82f6", textClass: "text-blue-500", lineClass: "bg-blue-500" },
+};
+
+interface TrendsViewProps {
+  onLogMeal?: () => void;
+}
+
+export function TrendsView({ onLogMeal }: TrendsViewProps) {
+  const insets = useSafeAreaInsets();
+  const { user } = useSession();
   const [selectedPeriod, setSelectedPeriod] = useState<PeriodType>("7days");
   const [selectedMetric, setSelectedMetric] = useState<MetricType>("calories");
-  const [tooltip, setTooltip] = useState<{ x: number; y: number; value: number; date: string } | null>(null);
 
-  const data = selectedPeriod === "7days" ? mockData7Days : mockData30Days;
-  const goalValue = 2000;
+  const numDays = selectedPeriod === "7days" ? 7 : 30;
 
-  const hasData = data.length > 0;
+  const { data: trendData, isLoading, error } = useQuery({
+    queryKey: queryKeys.trends(user?.id, numDays),
+    enabled: !!user?.id,
+    queryFn: async () => {
+      const todayStr = getLocalDateString();
+      const startStr = shiftLocalDate(todayStr, -(numDays - 1));
+      const { startIso } = getLocalDayRangeUtc(startStr);
+      const { endIso } = getLocalDayRangeUtc(todayStr);
 
-  const highest = hasData ? Math.max(...data.map((d) => d.value)) : 0;
-  const lowest = hasData ? Math.min(...data.map((d) => d.value)) : 0;
-  const average = hasData ? Math.round(data.reduce((sum, d) => sum + d.value, 0) / data.length) : 0;
-  const goalsAchieved = hasData ? data.filter((d) => d.value <= goalValue).length : 0;
+      const [{ data: profile }, { data: meals, error: mealsErr }] = await Promise.all([
+        supabase
+          .from("profiles")
+          .select("calorie_goal, protein_goal_g, carbs_goal_g, fat_goal_g")
+          .eq("id", user!.id)
+          .maybeSingle(),
+        supabase
+          .from("meals")
+          .select(`
+            id, logged_at, total_calories, total_protein_g, total_carbs_g, total_fat_g,
+            meal_items(calories, protein_g, carbs_g, fat_g)
+          `)
+          .eq("user_id", user!.id)
+          .gte("logged_at", startIso)
+          .lte("logged_at", endIso)
+          .order("logged_at", { ascending: true }),
+      ]);
+
+      if (mealsErr) throw mealsErr;
+
+      const byDay = new Map<string, { calories: number; protein: number; carbs: number; fat: number; logged: boolean }>();
+      for (let i = 0; i < numDays; i++) {
+        const key = shiftLocalDate(startStr, i);
+        byDay.set(key, { calories: 0, protein: 0, carbs: 0, fat: 0, logged: false });
+      }
+
+      for (const m of meals || []) {
+        const key = getLocalDateKeyFromIso(m.logged_at);
+        const bucket = byDay.get(key);
+        if (!bucket) continue;
+
+        const items = Array.isArray((m as any).meal_items) ? (m as any).meal_items : [];
+        const sumCal = items.reduce((s: number, i: any) => s + Number(i.calories || 0), 0);
+        const sumPro = items.reduce((s: number, i: any) => s + Number(i.protein_g || 0), 0);
+        const sumCarb = items.reduce((s: number, i: any) => s + Number(i.carbs_g || 0), 0);
+        const sumFat = items.reduce((s: number, i: any) => s + Number(i.fat_g || 0), 0);
+
+        bucket.calories += Number(m.total_calories || 0) || sumCal;
+        bucket.protein += Number(m.total_protein_g || 0) || sumPro;
+        bucket.carbs += Number(m.total_carbs_g || 0) || sumCarb;
+        bucket.fat += Number(m.total_fat_g || 0) || sumFat;
+        bucket.logged = true;
+      }
+
+      const points: DailyPoint[] = Array.from(byDay.entries()).map(([dateKey, vals]) => {
+        const d = parseLocalDate(dateKey);
+        return {
+          dateKey,
+          day:
+            numDays === 7
+              ? d.toLocaleDateString("en-US", { weekday: "short" })
+              : String(d.getDate()),
+          calories: Math.round(vals.calories),
+          protein: Math.round(vals.protein),
+          carbs: Math.round(vals.carbs),
+          fat: Math.round(vals.fat),
+          logged: vals.logged,
+        };
+      });
+
+      return {
+        points,
+        goals: {
+          calories: profile?.calorie_goal || 2000,
+          protein: profile?.protein_goal_g || 150,
+          carbs: profile?.carbs_goal_g || 200,
+          fat: profile?.fat_goal_g || 65,
+        },
+      };
+    },
+  });
+
+  const meta = METRIC_META[selectedMetric];
+  const points = trendData?.points || [];
+  const loggedPoints = useMemo(() => points.filter((p) => p.logged), [points]);
+  const hasData = loggedPoints.length > 0;
+  const goalValue = Math.max(1, trendData?.goals[selectedMetric] || 2000);
+
+  const values = points.map((p) => p[selectedMetric]);
+  const loggedValues = loggedPoints.map((p) => p[selectedMetric]);
+
+  const highest = hasData ? Math.max(...loggedValues) : 0;
+  const lowest = hasData ? Math.min(...loggedValues) : 0;
+  const average = hasData
+    ? Math.round(loggedValues.reduce((sum, v) => sum + v, 0) / loggedValues.length)
+    : 0;
+  const goalsAchieved = loggedValues.filter((v) =>
+    selectedMetric === "protein" ? v >= goalValue * 0.9 : v <= goalValue * 1.05
+  ).length;
+
+  // Trend delta: second half vs first half average across logged days
+  const deltaPct = useMemo(() => {
+    if (loggedValues.length < 2) return null;
+    const mid = Math.floor(loggedValues.length / 2);
+    const first = loggedValues.slice(0, mid);
+    const second = loggedValues.slice(mid);
+    const firstAvg = first.reduce((s, v) => s + v, 0) / first.length;
+    const secondAvg = second.reduce((s, v) => s + v, 0) / second.length;
+    if (firstAvg <= 0) return null;
+    return Math.round(((secondAvg - firstAvg) / firstAvg) * 1000) / 10;
+  }, [loggedValues]);
 
   // Chart dimensions
-  const chartWidth = SCREEN_WIDTH - 48; // padding 24 on each side
+  const chartWidth = Math.max(240, SCREEN_WIDTH - 48);
   const chartHeight = 250;
-  const padding = { top: 40, right: 10, bottom: 40, left: 30 };
+  const padding = { top: 32, right: 42, bottom: 36, left: 42 };
   const innerWidth = chartWidth - padding.left - padding.right;
   const innerHeight = chartHeight - padding.top - padding.bottom;
 
-  // Scales
-  const maxValue = Math.max(...data.map((d) => d.value), goalValue) * 1.1;
-  const xScale = (index: number) => (index / (data.length - 1)) * innerWidth;
-  const yScale = (value: number) => innerHeight - (value / maxValue) * innerHeight;
+  const rawMax = Math.max(...values, goalValue, 1) * 1.15;
+  const maxValue = selectedMetric === "calories"
+    ? Math.max(500, Math.ceil(rawMax / 500) * 500)
+    : Math.max(20, Math.ceil(rawMax / 20) * 20);
 
-  // Generate smooth curve path
+  const yTicks = [0.25, 0.5, 0.75, 1].map((frac) => Math.round(maxValue * frac));
+  const xScale = (index: number) =>
+    points.length <= 1 ? innerWidth / 2 : (index / (points.length - 1)) * innerWidth;
+  const yScale = (value: number) => innerHeight - (Math.min(value, maxValue) / maxValue) * innerHeight;
+
+  const formatTick = (val: number) =>
+    selectedMetric === "calories" && val >= 1000
+      ? `${(val / 1000).toFixed(val % 1000 === 0 ? 0 : 1)}k`
+      : String(val);
+
   const generateSmoothPath = () => {
-    if (data.length === 0) return "";
+    if (points.length === 0) return "";
+    const pts = points.map((d, i) => ({ x: xScale(i), y: yScale(d[selectedMetric]) }));
+    if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
 
-    const points = data.map((d, i) => ({
-      x: xScale(i),
-      y: yScale(d.value),
-    }));
-
-    let path = `M ${points[0].x} ${points[0].y}`;
-
-    for (let i = 0; i < points.length - 1; i++) {
-      const current = points[i];
-      const next = points[i + 1];
+    let path = `M ${pts[0].x} ${pts[0].y}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const current = pts[i];
+      const next = pts[i + 1];
       const controlX = (current.x + next.x) / 2;
-
       path += ` C ${controlX} ${current.y}, ${controlX} ${next.y}, ${next.x} ${next.y}`;
     }
-
     return path;
   };
 
   const generateFillPath = () => {
-    const smoothPath = generateSmoothPath();
-    return `${smoothPath} L ${innerWidth} ${innerHeight} L 0 ${innerHeight} Z`;
+    if (points.length < 2) return "";
+    return `${generateSmoothPath()} L ${innerWidth} ${innerHeight} L 0 ${innerHeight} Z`;
   };
 
   const goalLineY = yScale(goalValue);
 
   return (
     <View className="flex-1 bg-black w-full">
-      {/* Header */}
-      <View className="px-6 pt-12 pb-6 items-center">
+      <View
+        className="px-6 pb-6 items-center"
+        style={{ paddingTop: Math.max(insets.top, 16) + 8 }}
+      >
         <Text className="text-xl font-semibold text-white tracking-tight">Trends</Text>
       </View>
 
-      {/* Content */}
-      <ScrollView className="flex-1 px-6 pb-24" showsVerticalScrollIndicator={false}>
+      <ScrollView
+        className="flex-1 px-6"
+        contentContainerStyle={{ paddingBottom: 120 }}
+        showsVerticalScrollIndicator={false}
+      >
         {/* Period Selector */}
         <View className="flex-row bg-zinc-900 rounded-2xl p-1 mb-8 border border-zinc-800/50">
-          <Pressable
-            onPress={() => setSelectedPeriod("7days")}
-            className={`flex-1 py-3 items-center rounded-xl ${
-              selectedPeriod === "7days" ? "bg-zinc-800" : ""
-            }`}
-          >
-            <Text
-              className={`font-medium ${
-                selectedPeriod === "7days" ? "text-white" : "text-zinc-500"
+          {(["7days", "30days"] as PeriodType[]).map((period) => (
+            <Pressable
+              key={period}
+              onPress={() => {
+                if (selectedPeriod !== period) hapticSelection();
+                setSelectedPeriod(period);
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ selected: selectedPeriod === period }}
+              className={`flex-1 py-3 items-center rounded-xl ${
+                selectedPeriod === period ? "bg-zinc-800" : ""
               }`}
             >
-              7 Days
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setSelectedPeriod("30days")}
-            className={`flex-1 py-3 items-center rounded-xl ${
-              selectedPeriod === "30days" ? "bg-zinc-800" : ""
-            }`}
-          >
-            <Text
-              className={`font-medium ${
-                selectedPeriod === "30days" ? "text-white" : "text-zinc-500"
-              }`}
-            >
-              30 Days
-            </Text>
-          </Pressable>
+              <Text
+                className={`font-medium ${
+                  selectedPeriod === period ? "text-white" : "text-zinc-500"
+                }`}
+              >
+                {period === "7days" ? "7 Days" : "30 Days"}
+              </Text>
+            </Pressable>
+          ))}
         </View>
 
-        {!hasData ? (
+        {isLoading ? (
+          <View className="py-20 items-center">
+            <ActivityIndicator size="large" color="#22c55e" />
+          </View>
+        ) : error ? (
+          <View className="bg-red-500/10 border border-red-500/30 rounded-2xl p-6 items-center mt-8">
+            <Text className="text-red-400 text-sm text-center">
+              Could not load your trends right now.
+            </Text>
+          </View>
+        ) : !hasData ? (
           <View className="flex-col items-center justify-center mt-12 py-12">
             <View className="w-24 h-24 rounded-full bg-zinc-900 items-center justify-center mb-6 border-2 border-zinc-800">
               <Feather name="trending-up" size={40} color="#52525b" />
@@ -147,10 +267,12 @@ export function TrendsView() {
               Keep logging to see trends
             </Text>
             <Text className="text-zinc-500 text-center mb-8 px-4 leading-relaxed">
-              Track your meals for at least {selectedPeriod === "7days" ? "7" : "30"} days to unlock personalized insights and progress trends.
+              No meals logged in the past {numDays} days yet. Log a meal to start tracking your progress.
             </Text>
-            {/* CTA Button */}
-            <Pressable className="bg-green-500 rounded-full px-8 py-4 flex-row items-center justify-center gap-2">
+            <Pressable
+              onPress={onLogMeal}
+              className="bg-green-500 rounded-full px-8 py-4 flex-row items-center justify-center gap-2"
+            >
               <Feather name="plus" size={20} color="black" />
               <Text className="text-black font-bold">Log Your First Meal</Text>
             </Pressable>
@@ -161,52 +283,56 @@ export function TrendsView() {
             <View className="mb-6 flex-row items-start justify-between">
               <View>
                 <Text className="text-xs text-zinc-500 font-medium uppercase tracking-wider mb-2">
-                  Average
+                  Daily Average ({loggedPoints.length} logged day{loggedPoints.length !== 1 ? "s" : ""})
                 </Text>
                 <View className="flex-row items-end gap-2">
-                  <Text className="text-5xl font-bold tracking-tight text-white">
+                  <Text
+                    style={[TABULAR_NUMS, { letterSpacing: -1, lineHeight: 52 }]}
+                    className="text-5xl font-bold text-white"
+                  >
                     {average.toLocaleString()}
                   </Text>
-                  <Text className="text-zinc-500 text-base font-medium mb-1.5">kcal</Text>
+                  <Text className="text-zinc-500 text-base font-medium mb-1.5">
+                    {meta.unit}
+                  </Text>
                 </View>
               </View>
-              <View className="flex-row items-center gap-1.5 bg-zinc-800/80 px-3 py-1.5 rounded-full border border-zinc-700">
-                <Feather name="arrow-up-right" size={14} color="#a1a1aa" />
-                <Text className="text-xs text-zinc-400 font-medium">+2.4%</Text>
-              </View>
+              {deltaPct !== null && (
+                <View className="flex-row items-center gap-1.5 bg-zinc-800/80 px-3 py-1.5 rounded-full border border-zinc-700">
+                  <Feather
+                    name={deltaPct >= 0 ? "arrow-up-right" : "arrow-down-right"}
+                    size={14}
+                    color="#a1a1aa"
+                  />
+                  <Text className="text-xs text-zinc-400 font-medium">
+                    {deltaPct >= 0 ? "+" : ""}
+                    {deltaPct}%
+                  </Text>
+                </View>
+              )}
             </View>
 
             {/* Metric Selector */}
             <View className="flex-row items-center justify-between mb-8 pb-1 flex-wrap pl-1 mt-6 border-b border-zinc-900">
               {(["calories", "protein", "carbs", "fat"] as MetricType[]).map((metric) => {
                 const isActive = selectedMetric === metric;
+                const m = METRIC_META[metric];
                 return (
                   <Pressable
                     key={metric}
-                    onPress={() => setSelectedMetric(metric)}
-                    className="pb-3 px-1 relative"
+                    onPress={() => {
+                      if (selectedMetric !== metric) hapticSelection();
+                      setSelectedMetric(metric);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isActive }}
+                    className="pb-3 px-1 min-h-[40px] justify-end relative"
                   >
-                    <Text
-                      className={`text-sm font-medium ${
-                        isActive
-                          ? metric === "calories" ? "text-white"
-                          : metric === "protein" ? "text-cyan-400"
-                          : metric === "carbs" ? "text-yellow-400"
-                          : "text-blue-500"
-                          : "text-zinc-500"
-                      }`}
-                    >
-                      {metric.charAt(0).toUpperCase() + metric.slice(1)}
+                    <Text className={`text-sm font-medium ${isActive ? m.textClass : "text-zinc-500"}`}>
+                      {m.label}
                     </Text>
                     {isActive && (
-                      <View
-                        className={`absolute bottom-0 left-0 right-0 h-0.5 ${
-                          metric === "calories" ? "bg-white"
-                          : metric === "protein" ? "bg-cyan-400"
-                          : metric === "carbs" ? "bg-yellow-400"
-                          : "bg-blue-500"
-                        }`}
-                      />
+                      <View className={`absolute bottom-0 left-0 right-0 h-0.5 ${m.lineClass}`} />
                     )}
                   </Pressable>
                 );
@@ -217,20 +343,19 @@ export function TrendsView() {
             <View className="mb-6 bg-black" style={{ height: chartHeight + 10 }}>
               <Svg width={chartWidth} height={chartHeight}>
                 <Defs>
-                  <LinearGradient id="chartGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-                    <Stop offset="0%" stopColor="rgba(34, 197, 94, 0.4)" />
-                    <Stop offset="100%" stopColor="rgba(34, 197, 94, 0)" />
+                  <LinearGradient id={`grad-${selectedMetric}`} x1="0%" y1="0%" x2="0%" y2="100%">
+                    <Stop offset="0%" stopColor={meta.color} stopOpacity={0.35} />
+                    <Stop offset="100%" stopColor={meta.color} stopOpacity={0} />
                   </LinearGradient>
                 </Defs>
 
                 <G x={padding.left} y={padding.top}>
-                  {/* Y-axis labels */}
-                  {[0.5, 1.0, 1.5, 2.0, 2.5].map((val) => {
-                    const y = yScale(val * 1000);
+                  {yTicks.map((tick) => {
+                    const y = yScale(tick);
                     return (
                       <SvgText
-                        key={val}
-                        x={-10}
+                        key={tick}
+                        x={-8}
                         y={y}
                         fill="#52525b"
                         fontSize={10}
@@ -238,12 +363,11 @@ export function TrendsView() {
                         textAnchor="end"
                         alignmentBaseline="middle"
                       >
-                        {val}k
+                        {formatTick(tick)}
                       </SvgText>
                     );
                   })}
 
-                  {/* Goal line */}
                   <Line
                     x1={0}
                     y1={goalLineY}
@@ -252,38 +376,48 @@ export function TrendsView() {
                     stroke="#3f3f46"
                     strokeWidth={1}
                     strokeDasharray="4 4"
-                    opacity={0.5}
+                    opacity={0.7}
                   />
                   <SvgText
-                    x={innerWidth + 5}
+                    x={innerWidth + 6}
                     y={goalLineY}
-                    fill="#52525b"
-                    fontSize={10}
-                    fontWeight="500"
+                    fill="#71717a"
+                    fontSize={9}
+                    fontWeight="600"
                     alignmentBaseline="middle"
                   >
                     GOAL
                   </SvgText>
 
-                  {/* Gradient fill */}
-                  <Path d={generateFillPath()} fill="url(#chartGradient)" />
+                  {points.length >= 2 && (
+                    <Path d={generateFillPath()} fill={`url(#grad-${selectedMetric})`} />
+                  )}
 
-                  {/* Line path */}
                   <Path
                     d={generateSmoothPath()}
                     fill="none"
-                    stroke="#22c55e"
+                    stroke={meta.color}
                     strokeWidth={3}
                   />
 
-                  {/* X-axis labels */}
-                  {data.map((d, i) => {
-                    const shouldShowLabel = selectedPeriod === "7days" || i % 5 === 0 || i === data.length - 1;
-                    if (!shouldShowLabel) return null;
+                  {selectedPeriod === "7days" &&
+                    points.map((d, i) => (
+                      <Circle
+                        key={d.dateKey}
+                        cx={xScale(i)}
+                        cy={yScale(d[selectedMetric])}
+                        r={d.logged ? 4 : 2}
+                        fill={d.logged ? meta.color : "#3f3f46"}
+                      />
+                    ))}
 
+                  {points.map((d, i) => {
+                    const show =
+                      selectedPeriod === "7days" || i % 5 === 0 || i === points.length - 1;
+                    if (!show) return null;
                     return (
                       <SvgText
-                        key={i}
+                        key={d.dateKey}
                         x={xScale(i)}
                         y={innerHeight + 20}
                         fill="#71717a"
@@ -295,10 +429,6 @@ export function TrendsView() {
                       </SvgText>
                     );
                   })}
-
-                  {/* Simple invisible overlay for touch if we want tooltips, 
-                      but in React Native SVG touch tracking requires PanResponders.
-                      Skipping complex tooltip interactions for now to keep it lightweight. */}
                 </G>
               </Svg>
             </View>
@@ -309,16 +439,16 @@ export function TrendsView() {
                 <Text className="text-[10px] text-zinc-600 uppercase tracking-widest font-semibold mb-1">
                   Highest
                 </Text>
-                <Text className="text-xl font-bold text-white">
-                  {highest.toLocaleString()} kcal
+                <Text style={TABULAR_NUMS} className="text-xl font-bold text-white">
+                  {highest.toLocaleString()} {meta.unit}
                 </Text>
               </View>
               <View className="flex-1 items-end">
                 <Text className="text-[10px] text-zinc-600 uppercase tracking-widest font-semibold mb-1">
                   Lowest
                 </Text>
-                <Text className="text-xl font-bold text-white">
-                  {lowest.toLocaleString()} kcal
+                <Text style={TABULAR_NUMS} className="text-xl font-bold text-white">
+                  {lowest.toLocaleString()} {meta.unit}
                 </Text>
               </View>
             </View>
@@ -330,7 +460,11 @@ export function TrendsView() {
               </View>
               <View className="flex-1">
                 <Text className="text-sm text-zinc-400 font-medium">
-                  Goal achieved <Text className="text-white font-bold">{goalsAchieved} / {data.length}</Text> days
+                  Goal achieved{" "}
+                  <Text className="text-white font-bold">
+                    {goalsAchieved} / {loggedPoints.length}
+                  </Text>{" "}
+                  logged day{loggedPoints.length !== 1 ? "s" : ""} (target {goalValue.toLocaleString()} {meta.unit})
                 </Text>
               </View>
             </View>

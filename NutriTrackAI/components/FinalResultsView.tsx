@@ -65,13 +65,14 @@ export function FinalResultsView({
 }: FinalResultsViewProps) {
   const insets = useSafeAreaInsets();
   
-  // Helper to calculate progress bar width
-  const maxMacro =
-    Math.max(data.macros.protein.value, data.macros.carbs.value, data.macros.fat.value) *
-    1.2; // 20% buffer
+  // Helper to calculate progress bar width (guard against maxMacro === 0 -> NaN%)
+  const maxMacro = Math.max(
+    1,
+    Math.max(data.macros.protein.value, data.macros.carbs.value, data.macros.fat.value) * 1.2
+  );
 
   const getWidth = (val: number) => {
-    const percentage = Math.min((val / maxMacro) * 100, 100);
+    const percentage = Math.min(Math.max((val / maxMacro) * 100, 0), 100);
     return `${percentage}%`;
   };
 

@@ -1,26 +1,37 @@
 // lib/useNetInfo.ts
-// Thin wrapper around @react-native-community/netinfo.
-// Returns { isConnected: boolean } — defaults to true until first check resolves
-// so screens don't flash "offline" on initial render.
+// Safe wrapper around @react-native-community/netinfo with unmount & reachability guards.
 
 import { useState, useEffect } from "react";
-import NetInfo from "@react-native-community/netinfo";
+import NetInfo, { type NetInfoState } from "@react-native-community/netinfo";
+
+function resolveConnected(state: NetInfoState): boolean {
+  if (state.isConnected === false) return false;
+  if (state.isInternetReachable === false) return false;
+  return true;
+}
 
 export function useNetInfo(): { isConnected: boolean } {
   const [isConnected, setIsConnected] = useState(true);
 
   useEffect(() => {
-    // Fetch current state immediately
-    NetInfo.fetch().then((state) => {
-      setIsConnected(state.isConnected ?? true);
-    });
+    let isMounted = true;
 
-    // Subscribe to future changes
+    NetInfo.fetch()
+      .then((state) => {
+        if (isMounted) setIsConnected(resolveConnected(state));
+      })
+      .catch(() => {
+        if (isMounted) setIsConnected(true);
+      });
+
     const unsubscribe = NetInfo.addEventListener((state) => {
-      setIsConnected(state.isConnected ?? true);
+      if (isMounted) setIsConnected(resolveConnected(state));
     });
 
-    return unsubscribe;
+    return () => {
+      isMounted = false;
+      unsubscribe();
+    };
   }, []);
 
   return { isConnected };

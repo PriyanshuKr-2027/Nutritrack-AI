@@ -6,7 +6,7 @@ import { View, Text, Pressable, Modal, Linking } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import Animated, { FadeIn, FadeOut, ZoomIn, ZoomOut } from "react-native-reanimated";
 
-export type ErrorModalType = "camera" | "network" | "scanning" | "generic";
+export type ErrorModalType = "camera" | "microphone" | "network" | "scanning" | "generic";
 
 interface ErrorModalProps {
   visible: boolean;
@@ -14,6 +14,8 @@ interface ErrorModalProps {
   onClose: () => void;
   onRetry?: () => void;
   onManualEntry?: () => void;
+  /** Force opening OS settings instead of calling onRetry for permission types. */
+  openSettings?: boolean;
 }
 
 const CONFIG: Record<
@@ -32,7 +34,16 @@ const CONFIG: Record<
     iconColor: "#ef4444",
     title: "Camera Access Needed",
     description:
-      "NutriTrack needs camera permission to scan your meals. Please enable camera access in your device settings.",
+      "NutriTrack needs camera permission to scan your meals and labels. Please enable camera access in your device settings.",
+    primaryLabel: "Open Settings",
+    secondaryLabel: "Enter Manually",
+  },
+  microphone: {
+    icon: "mic-off",
+    iconColor: "#ef4444",
+    title: "Microphone Access Needed",
+    description:
+      "NutriTrack needs microphone permission to log meals by voice (supports Hinglish). Please enable microphone access in your device settings.",
     primaryLabel: "Open Settings",
     secondaryLabel: "Enter Manually",
   },
@@ -71,11 +82,14 @@ export function ErrorModal({
   onClose,
   onRetry,
   onManualEntry,
+  openSettings,
 }: ErrorModalProps) {
   const cfg = CONFIG[type];
+  const isPermissionType = type === "camera" || type === "microphone";
+  const shouldOpenSettings = isPermissionType && (openSettings ?? !onRetry);
 
   const handlePrimary = () => {
-    if (type === "camera") {
+    if (shouldOpenSettings) {
       Linking.openSettings();
     } else {
       onRetry?.();
@@ -84,11 +98,14 @@ export function ErrorModal({
   };
 
   const handleSecondary = () => {
-    if (type === "camera" || type === "scanning") {
+    if (isPermissionType || type === "scanning") {
       onManualEntry?.();
     }
     onClose();
   };
+
+  const primaryLabel =
+    isPermissionType && !shouldOpenSettings ? "Allow Access" : cfg.primaryLabel;
 
   return (
     <Modal
@@ -115,7 +132,7 @@ export function ErrorModal({
         />
 
         <Animated.View
-          entering={ZoomIn.springify().damping(22).stiffness(300)}
+          entering={ZoomIn.duration(220)}
           exiting={ZoomOut.duration(150)}
           style={{
             backgroundColor: "#18181b",
@@ -183,7 +200,7 @@ export function ErrorModal({
             ]}
           >
             <Text style={{ color: "#000", fontWeight: "700", fontSize: 16 }}>
-              {cfg.primaryLabel}
+              {primaryLabel}
             </Text>
           </Pressable>
 

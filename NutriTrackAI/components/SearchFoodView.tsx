@@ -13,10 +13,11 @@ import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { FadeInUp, FadeInDown } from "react-native-reanimated";
 import { supabase } from "../lib/supabase";
+import { useNetInfo } from "../lib/useNetInfo";
 import { SearchResultsSkeleton } from "./SkeletonLoaders";
 
-// Define these here for now to avoid circular dependencies if EditEntryView isn't created yet
 export interface FoodItemData {
+  id?: string;
   name: string;
   calories: string;
   protein: string;
@@ -27,7 +28,8 @@ export interface FoodItemData {
   servingSize: string;
   mealType: string;
   unit?: string;
-  source?: "ifct" | "usda" | "ai_generated";
+  portionType?: "quantity" | "size" | "weight";
+  source?: "ifct" | "usda" | "ai_generated" | "openfoodfacts" | "custom";
 }
 
 // Mock data removed in favor of live DB search
@@ -55,43 +57,79 @@ export function SearchFoodView({
   const [isLoading, setIsLoading] = useState(false);
   const [selectedItems, setSelectedItems] = useState<FoodItemData[]>([]);
   const [isMultiSelectMode, setIsMultiSelectMode] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const { isConnected } = useNetInfo();
   const insets = useSafeAreaInsets();
 
-  // Debounced search
+  // Debounced search (uses search_user_foods including custom_foods, falls back to search_all_foods)
   React.useEffect(() => {
+    let active = true;
     const timer = setTimeout(async () => {
       const q = query.trim();
       if (q.length < 2) {
-        setResults([]);
+        if (active) {
+          setResults([]);
+          setSearchError(null);
+        }
+        return;
+      }
+
+      if (!isConnected) {
+        if (active) {
+          setResults([]);
+          setSearchError("You're offline. Connect to search foods.");
+        }
         return;
       }
 
       setIsLoading(true);
+      setSearchError(null);
       try {
-        const { data, error } = await supabase.rpc("search_all_foods" as any, {
-          search_term: q,
+        let { data, error } = await supabase.rpc("search_user_foods", {
+          p_term: q,
+          p_limit: 25,
         });
 
-        if (error) throw error;
+        if (error?.code === "PGRST202") {
+          const fallback = await supabase.rpc("search_all_foods", {
+            search_term: q,
+          });
+          data = fallback.data;
+          error = fallback.error;
+        }
 
-        // Map RPC result back to component's expected data structure
-        const mapped = (data || []).map((row: any) => {
+        if (error) throw error;
+        if (!active) return;
+
+        const mapped = (data || []).map((row) => {
           const formattedName = formatFoodName(row.name);
+          const category =
+            row.source === "custom"
+              ? "Custom"
+              : row.source === "ifct"
+              ? "Indian"
+              : row.source === "usda"
+              ? "General"
+              : row.source === "openfoodfacts"
+              ? "Packaged"
+              : "AI";
           return {
             name: formattedName,
-            category: row.source === "ifct" ? "Indian" : row.source === "usda" ? "General" : "AI",
+            category,
             data: {
-              name: row.name, // keep full name for exact match/DB
-              calories: String(row.calories_per_100g || 0),
-              protein: String(row.protein_per_100g || 0),
-              carbs: String(row.carbs_per_100g || 0),
-              fat: String(row.fat_per_100g || 0),
-              fiber: String(row.fiber_per_100g || 0),
-              sugar: "0", // optional in our DB schema
-              servingSize: "100", // Standardized to 100g chunk
-              mealType: "Custom", 
+              id: row.id,
+              name: row.name,
+              calories: String(row.calories_per_100g ?? 0),
+              protein: String(row.protein_per_100g ?? 0),
+              carbs: String(row.carbs_per_100g ?? 0),
+              fat: String(row.fat_per_100g ?? 0),
+              fiber: String(row.fiber_per_100g ?? 0),
+              sugar: "0",
+              servingSize: "100",
+              mealType: "Snack",
               unit: "g",
-              source: row.source,
+              portionType: "weight" as const,
+              source: (row.source as FoodItemData["source"]) || "custom",
             },
           };
         });
@@ -99,13 +137,17 @@ export function SearchFoodView({
         setResults(mapped);
       } catch (err) {
         console.error("Search error:", err);
+        if (active) setSearchError("Could not search foods right now.");
       } finally {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       }
-    }, 400); // 400ms debounce
+    }, 400);
 
-    return () => clearTimeout(timer);
-  }, [query]);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [query, isConnected]);
 
   const displayList = results;
   const showEmptyState = query.trim().length >= 2 && results.length === 0 && !isLoading;
@@ -188,7 +230,7 @@ export function SearchFoodView({
             placeholder="Search food"
             placeholderTextColor="#71717a"
             autoFocus
-            className="w-full bg-zinc-800 rounded-full pl-12 pr-12 py-3.5 text-white text-base border border-zinc-700 focus:border-zinc-500"
+            className="w-full bg-zinc-800 rounded-full pl-12 pr-12 py-3.5 text-white text-base border border-zinc-700"
           />
           {query.length > 0 && (
             <Pressable
@@ -230,7 +272,14 @@ export function SearchFoodView({
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled" // Allows tapping items without dismissing keyboard immediately
       >
-        {showEmptyState ? (
+        {searchError ? (
+          <View className="flex-1 items-center justify-center mt-20 px-6">
+            <Feather name="wifi-off" size={28} color="#71717a" />
+            <Text className="text-zinc-400 text-base text-center mt-3">
+              {searchError}
+            </Text>
+          </View>
+        ) : showEmptyState ? (
           <View className="flex-1 items-center justify-center mt-20">
             <Text className="text-zinc-500 text-base">
               No results found for "{query}"
@@ -244,7 +293,7 @@ export function SearchFoodView({
               const isSelected = isItemSelected(item.data);
               return (
                 <Pressable
-                  key={idx}
+                  key={item.data.id || `${item.data.name}-${idx}`}
                   onPress={() => handlePress(item.data)}
                   onLongPress={() => handleLongPress(item.data)}
                   delayLongPress={500}

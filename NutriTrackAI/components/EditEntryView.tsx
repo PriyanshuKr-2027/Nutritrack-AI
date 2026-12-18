@@ -13,7 +13,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { FadeInUp } from "react-native-reanimated";
 import { ImageWithFallback } from "./ImageWithFallback";
 import { FoodItemData } from "./SearchFoodView";
-import { supabase } from "../lib/supabase";
+import { TABULAR_NUMS, hapticSelection } from "../lib/motion";
 
 const FALLBACK_FOOD_DATA: FoodItemData = {
   name: "Unknown Food",
@@ -53,27 +53,8 @@ export interface EditEntryViewProps {
   onAddIngredient: () => void;
   initialData?: FoodItemData;
   addedIngredients?: Ingredient[];
-  mockIngredients?: Ingredient[]; 
+  mockIngredients?: Ingredient[];
 }
-
-// Default mock ingredients for Samosa if none provided
-const DEFAULT_INGREDIENTS: Ingredient[] = [
-  {
-    id: "1",
-    name: "Potato filling",
-    detail: "Spiced mashed potatoes",
-    amount: "80 g",
-    iconType: "color",
-    iconColor: "#fef08a",
-  },
-  {
-    id: "2",
-    name: "Wheat flour",
-    detail: "Pastry shell",
-    amount: "40 g",
-    iconType: "wheat",
-  },
-];
 
 export function EditEntryView({
   onBack,
@@ -81,49 +62,74 @@ export function EditEntryView({
   onAddIngredient,
   initialData = FALLBACK_FOOD_DATA,
   addedIngredients = [],
-  mockIngredients = DEFAULT_INGREDIENTS,
+  mockIngredients = [],
 }: EditEntryViewProps) {
   const insets = useSafeAreaInsets();
-  
-  // State
-  const [quantity, setQuantity] = useState(
-    parseInt(initialData.servingSize) || 1
-  );
+
+  const unitLower = (initialData.unit || "").toLowerCase();
+  const isWeightMode =
+    initialData.portionType === "weight" ||
+    (!initialData.portionType && (unitLower === "g" || unitLower === "ml"));
+  const isSizeType =
+    initialData.portionType === "size" ||
+    (!initialData.portionType &&
+      !isWeightMode &&
+      (unitLower.includes("bowl") || unitLower.includes("serve") || unitLower.includes("plate")));
+
+  const initialWeightG = Math.max(1, parseFloat(initialData.servingSize) || 100);
+  const [grams, setGrams] = useState(initialWeightG);
+  const [quantity, setQuantity] = useState(1);
   const [selectedSize, setSelectedSize] = useState("Medium");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [manualWeight, setManualWeight] = useState("");
   const [deletedIds, setDeletedIds] = useState<string[]>([]);
 
-  const handleDecrement = () => setQuantity((q) => Math.max(1, q - 1));
-  const handleIncrement = () => setQuantity((q) => q + 1);
+  const handleDecrement = () => {
+    setManualWeight("");
+    if (isWeightMode) {
+      setGrams((g) => Math.max(10, g - 25));
+    } else {
+      setQuantity((q) => Math.max(0.5, Math.round((q - 0.5) * 10) / 10));
+    }
+  };
+
+  const handleIncrement = () => {
+    setManualWeight("");
+    if (isWeightMode) {
+      setGrams((g) => Math.min(2000, g + 25));
+    } else {
+      setQuantity((q) => Math.round((q + 0.5) * 10) / 10);
+    }
+  };
 
   const handleDeleteIngredient = (id: string) => {
     setDeletedIds((prev) => [...prev, id]);
   };
 
-  const isSizeType = initialData.unit?.toLowerCase().includes("bowl") || initialData.unit?.toLowerCase().includes("piece") || initialData.unit?.toLowerCase().includes("serve");
   const sizes = ["Small", "Medium", "Large"];
 
   const MEAL_TYPES = ["Breakfast", "Lunch", "Dinner", "Snack"];
   const [selectedMealType, setSelectedMealType] = useState(
     MEAL_TYPES.includes(initialData.mealType) ? initialData.mealType : "Snack"
   );
-  
+
   const [isSaving, setIsSaving] = useState(false);
 
-  // Derived Calculations
-  const baseWeightG = parseInt(initialData.servingSize) || 100;
-  
-  // Total weight currently selected
-  const calculatedWeight = manualWeight
-    ? parseInt(manualWeight) || 0
+  // Derived weight (fixes the 100x bug where servingSize="100" set quantity=100 * 100g = 10,000g)
+  const parsedManualWeight = parseFloat(manualWeight);
+  const hasManualWeight = manualWeight.trim().length > 0 && Number.isFinite(parsedManualWeight) && parsedManualWeight >= 0;
+
+  const calculatedWeight = hasManualWeight
+    ? parsedManualWeight
+    : isWeightMode
+    ? grams
     : isSizeType
-    ? selectedSize === "Small"
-      ? 150 * quantity
-      : selectedSize === "Large"
-      ? 350 * quantity
-      : 250 * quantity
-    : baseWeightG * quantity;
+    ? (selectedSize === "Small" ? 150 : selectedSize === "Large" ? 350 : 250) * quantity
+    : 100 * quantity;
+
+  const effectiveQuantity = isWeightMode
+    ? Math.max(0.01, Math.round((calculatedWeight / 100) * 100) / 100)
+    : quantity;
 
   // Macros per 1g
   const calPerG = (parseFloat(initialData.calories) || 0) / 100;
@@ -133,18 +139,18 @@ export function EditEntryView({
 
   // Live calculated macros
   const displayCalories = Math.round(calPerG * calculatedWeight);
-  const displayProtein = Math.round(pPerG * calculatedWeight);
-  const displayCarbs = Math.round(cPerG * calculatedWeight);
-  const displayFat = Math.round(fPerG * calculatedWeight);
+  const displayProtein = Math.round(pPerG * calculatedWeight * 10) / 10;
+  const displayCarbs = Math.round(cPerG * calculatedWeight * 10) / 10;
+  const displayFat = Math.round(fPerG * calculatedWeight * 10) / 10;
 
   const handleConfirm = async () => {
     setIsSaving(true);
     try {
       await onConfirm({
         foodData: initialData,
-        quantity,
+        quantity: effectiveQuantity,
         mealType: selectedMealType,
-        totalWeightProcessed: calculatedWeight,
+        totalWeightProcessed: Math.round(calculatedWeight * 10) / 10,
         calculatedCalories: displayCalories,
         calculatedProtein: displayProtein,
         calculatedCarbs: displayCarbs,
@@ -212,20 +218,16 @@ export function EditEntryView({
         </View>
 
         {/* Title Section */}
-        <View className="items-center mb-8">
-          <View className="flex-row items-center justify-center gap-2 mb-2">
-            <Text className="text-3xl font-bold text-white">
-              {initialData.name}
+        <View className="items-center mb-6">
+          <Text className="text-3xl font-bold text-white text-center mb-2">
+            {initialData.name}
+          </Text>
+          {/* Total Calories Live Display */}
+          <View className="flex-row items-baseline gap-1 mb-4">
+            <Text style={[TABULAR_NUMS, { letterSpacing: -0.8 }]} className="text-3xl font-bold text-white">
+              {displayCalories}
             </Text>
-            <Feather name="edit-2" size={18} color="#71717a" />
-          </View>
-            {/* Total Calories Live Display */}
-            <View className="flex-col items-end">
-               <Text className="text-3xl font-bold text-white tracking-tight">
-                {displayCalories}
-              </Text>
-              <Text className="text-sm text-zinc-500">kcal</Text>
-            </View>
+            <Text className="text-sm text-zinc-500">kcal</Text>
           </View>
 
           {/* Meal Type Selection */}
@@ -235,7 +237,10 @@ export function EditEntryView({
               return (
                 <Pressable
                   key={type}
-                  onPress={() => setSelectedMealType(type)}
+                  onPress={() => {
+                    hapticSelection();
+                    setSelectedMealType(type);
+                  }}
                   className={`flex-row items-center gap-1.5 px-3 py-1.5 justify-center rounded-full border border-transparent ${
                     isActive ? "bg-zinc-800 border-zinc-700" : ""
                   }`}
@@ -251,21 +256,22 @@ export function EditEntryView({
               );
             })}
           </View>
-          
+
           <View className="mt-4 flex-row items-center justify-center gap-6">
-             <View className="flex-col items-center">
-               <Text className="text-sm font-bold text-zinc-300">{displayProtein}g</Text>
-               <Text className="text-[10px] text-zinc-500 uppercase tracking-wider">Protein</Text>
-             </View>
-             <View className="flex-col items-center">
-               <Text className="text-sm font-bold text-zinc-300">{displayCarbs}g</Text>
-               <Text className="text-[10px] text-zinc-500 uppercase tracking-wider">Carbs</Text>
-             </View>
-             <View className="flex-col items-center">
-               <Text className="text-sm font-bold text-zinc-300">{displayFat}g</Text>
-               <Text className="text-[10px] text-zinc-500 uppercase tracking-wider">Fat</Text>
-             </View>
+            <View className="flex-col items-center">
+              <Text className="text-sm font-bold text-zinc-300">{displayProtein}g</Text>
+              <Text className="text-[10px] text-zinc-500 uppercase tracking-wider">Protein</Text>
+            </View>
+            <View className="flex-col items-center">
+              <Text className="text-sm font-bold text-zinc-300">{displayCarbs}g</Text>
+              <Text className="text-[10px] text-zinc-500 uppercase tracking-wider">Carbs</Text>
+            </View>
+            <View className="flex-col items-center">
+              <Text className="text-sm font-bold text-zinc-300">{displayFat}g</Text>
+              <Text className="text-[10px] text-zinc-500 uppercase tracking-wider">Fat</Text>
+            </View>
           </View>
+        </View>
 
         {/* Portion Card */}
         <View className="bg-zinc-900 rounded-3xl p-6 mb-8 border border-zinc-800">
@@ -302,10 +308,14 @@ export function EditEntryView({
             </View>
           )}
 
-          {/* Quantity Control */}
+          {/* Quantity / Weight Control */}
           <View className="flex-row items-center justify-between mb-2">
-            <Text className="text-base font-medium text-white">Quantity</Text>
-            <Text className="text-sm text-zinc-500">{initialData.unit || "serving"}</Text>
+            <Text className="text-base font-medium text-white">
+              {isWeightMode ? "Weight" : "Quantity"}
+            </Text>
+            <Text className="text-sm text-zinc-500">
+              {isWeightMode ? `${Math.round(calculatedWeight)} g` : initialData.unit || "serving"}
+            </Text>
           </View>
 
           <View className="flex-row items-center justify-between gap-4 h-16 bg-zinc-950/50 rounded-2xl px-2 border border-zinc-800/50">
@@ -319,8 +329,8 @@ export function EditEntryView({
               <Feather name="minus" size={20} color="#d4d4d8" />
             </Pressable>
 
-            <Text className="text-3xl font-semibold w-16 text-center text-white tabular-nums">
-              {quantity}
+            <Text className="text-3xl font-semibold min-w-[80px] text-center text-white tabular-nums">
+              {isWeightMode ? `${Math.round(calculatedWeight)}g` : quantity}
             </Text>
 
             <Pressable
@@ -371,68 +381,70 @@ export function EditEntryView({
                   placeholder="e.g. 150"
                   placeholderTextColor="#71717a"
                   keyboardType="numeric"
-                  className="w-full bg-black border border-zinc-700 rounded-xl px-4 py-3 text-white focus:border-green-500"
+                  className="w-full bg-black border border-zinc-700 rounded-xl px-4 py-3 text-white"
                 />
               </Animated.View>
             )}
           </View>
         </View>
 
-        {/* Ingredients Section */}
-        <View className="mb-4">
-          <Text className="text-base font-medium text-white mb-4">
-            Ingredients
-          </Text>
-          <View className="flex-col gap-3">
-            {[...mockIngredients, ...addedIngredients]
-              .filter((ing) => !deletedIds.includes(ing.id))
-              .map((ing) => (
-                <View
-                  key={ing.id}
-                  className="bg-zinc-900 border border-zinc-800 p-4 rounded-2xl flex-row items-center justify-between"
-                >
-                  <View className="flex-row items-center gap-4 flex-1 pr-4">
-                    <View className="w-10 h-10 rounded-full bg-zinc-800 items-center justify-center">
-                      {renderIcon(ing)}
-                    </View>
-                    <View className="flex-1">
-                      <Text className="font-medium text-white mb-0.5">
-                        {ing.name}
-                      </Text>
-                      <Text className="text-xs text-zinc-500">
-                        {ing.detail}
-                      </Text>
-                    </View>
-                  </View>
-                  <View className="flex-row items-center gap-3">
-                    <Text className="text-sm text-zinc-300 font-medium">
-                      {ing.amount}
-                    </Text>
-                    <Pressable
-                      onPress={() => handleDeleteIngredient(ing.id)}
-                      style={({ pressed }) => [
-                        { opacity: pressed ? 0.5 : 1 },
-                      ]}
-                      className="w-8 h-8 items-center justify-center rounded-full bg-zinc-800/50"
-                    >
-                      <Feather name="trash-2" size={16} color="#71717a" />
-                    </Pressable>
-                  </View>
-                </View>
-              ))}
-          </View>
-
-          <Pressable
-            onPress={onAddIngredient}
-            style={({ pressed }) => [{ opacity: pressed ? 0.7 : 1 }]}
-            className="w-full py-4 mt-2 flex-row items-center justify-center gap-2"
-          >
-            <Feather name="plus" size={16} color="#71717a" />
-            <Text className="text-zinc-500 text-sm font-medium">
-              Add new ingredient
+        {/* Ingredients Section (only shown when food has ingredients) */}
+        {[...mockIngredients, ...addedIngredients].filter((ing) => !deletedIds.includes(ing.id)).length > 0 && (
+          <View className="mb-4">
+            <Text className="text-base font-medium text-white mb-4">
+              Ingredients
             </Text>
-          </Pressable>
-        </View>
+            <View className="flex-col gap-3">
+              {[...mockIngredients, ...addedIngredients]
+                .filter((ing) => !deletedIds.includes(ing.id))
+                .map((ing) => (
+                  <View
+                    key={ing.id}
+                    className="bg-zinc-900 border border-zinc-800 p-4 rounded-2xl flex-row items-center justify-between"
+                  >
+                    <View className="flex-row items-center gap-4 flex-1 pr-4">
+                      <View className="w-10 h-10 rounded-full bg-zinc-800 items-center justify-center">
+                        {renderIcon(ing)}
+                      </View>
+                      <View className="flex-1">
+                        <Text className="font-medium text-white mb-0.5">
+                          {ing.name}
+                        </Text>
+                        <Text className="text-xs text-zinc-500">
+                          {ing.detail}
+                        </Text>
+                      </View>
+                    </View>
+                    <View className="flex-row items-center gap-3">
+                      <Text className="text-sm text-zinc-300 font-medium">
+                        {ing.amount}
+                      </Text>
+                      <Pressable
+                        onPress={() => handleDeleteIngredient(ing.id)}
+                        style={({ pressed }) => [
+                          { opacity: pressed ? 0.5 : 1 },
+                        ]}
+                        className="w-8 h-8 items-center justify-center rounded-full bg-zinc-800/50"
+                      >
+                        <Feather name="trash-2" size={16} color="#71717a" />
+                      </Pressable>
+                    </View>
+                  </View>
+                ))}
+            </View>
+
+            <Pressable
+              onPress={onAddIngredient}
+              style={({ pressed }) => [{ opacity: pressed ? 0.7 : 1 }]}
+              className="w-full py-4 mt-2 flex-row items-center justify-center gap-2"
+            >
+              <Feather name="plus" size={16} color="#71717a" />
+              <Text className="text-zinc-500 text-sm font-medium">
+                Add another item
+              </Text>
+            </Pressable>
+          </View>
+        )}
       </ScrollView>
 
       {/* Footer Action */}

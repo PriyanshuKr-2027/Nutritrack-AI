@@ -12,8 +12,17 @@ import Animated, {
   SlideInDown,
   SlideOutDown,
 } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
 import { supabase, useSession } from "../lib/supabase";
+import {
+  getLocalDateString,
+  getLocalDayRangeUtc,
+  shiftLocalDate,
+  computeStreakMetrics,
+} from "../lib/dateUtils";
+import { queryKeys } from "../lib/queryKeys";
+import { FLUID_SPRING, PRESS_SPRING, TABULAR_NUMS, hapticLight } from "../lib/motion";
 import { CircularProgress } from "./CircularProgress";
 import { MealItem } from "./MealItem";
 import { StreakScreen } from "./StreakScreen";
@@ -44,13 +53,16 @@ export function DashboardView({
   onOpenProfile,
 }: DashboardViewProps) {
   const { user } = useSession();
+  const insets = useSafeAreaInsets();
   const [isFabOpen, setIsFabOpen] = useState(false);
   const [showStreakScreen, setShowStreakScreen] = useState(false);
   const { isConnected } = useNetInfo();
 
+  const todayLocal = getLocalDateString();
+
   // ─── Data Fetching with React Query ──────────────────────────────────────────
   const { data, isLoading } = useQuery({
-    queryKey: ['dashboard', user?.id],
+    queryKey: queryKeys.dashboard(user?.id),
     enabled: !!user?.id,
     queryFn: async () => {
       // 1. Get profile goals
@@ -58,7 +70,7 @@ export function DashboardView({
         .from("profiles")
         .select("calorie_goal, protein_goal_g, carbs_goal_g, fat_goal_g")
         .eq("id", user!.id)
-        .single();
+        .maybeSingle();
 
       const goals = {
         cal: profile?.calorie_goal || 2000,
@@ -67,24 +79,28 @@ export function DashboardView({
         f: profile?.fat_goal_g || 65,
       };
 
-      // 2. Get today's consumed items
-      const today = new Date().toISOString().split("T")[0];
-      const { data: meals } = await supabase
+      // 2. Get today's consumed items using local-calendar day bounds
+      const { startIso, endIso } = getLocalDayRangeUtc(todayLocal);
+      const { data: meals, error: mealsError } = await supabase
         .from("meals")
         .select("id, meal_type, logged_at")
         .eq("user_id", user!.id)
-        .gte("logged_at", `${today}T00:00:00.000Z`)
-        .lte("logged_at", `${today}T23:59:59.999Z`);
+        .gte("logged_at", startIso)
+        .lte("logged_at", endIso);
+
+      if (mealsError) throw mealsError;
 
       let consumed = { cal: 0, p: 0, c: 0, f: 0 };
       let recentMeals: any[] = [];
 
       if (meals && meals.length > 0) {
         const mealIds = meals.map((m) => m.id);
-        const { data: items } = await supabase
+        const { data: items, error: itemsError } = await supabase
           .from("meal_items")
           .select("*")
           .in("meal_id", mealIds);
+
+        if (itemsError) throw itemsError;
 
         if (items) {
           consumed = items.reduce(
@@ -102,43 +118,68 @@ export function DashboardView({
             const parentMeal = meals.find((m) => m.id === item.meal_id);
             const dateObj = new Date(parentMeal?.logged_at || Date.now());
             const timeStr = dateObj.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-            
+            const mealTypeLabel = parentMeal?.meal_type
+              ? parentMeal.meal_type.charAt(0).toUpperCase() + parentMeal.meal_type.slice(1)
+              : "Snack";
+
             return {
               id: item.id,
               mealId: parentMeal?.id,
               title: item.food_name,
-              sub: parentMeal?.meal_type || "Snack",
+              sub: mealTypeLabel,
               time: timeStr,
-              cal: item.calories,
+              cal: Math.round(item.calories || 0),
               img: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&q=80",
             };
           }).reverse();
         }
       }
-      return { goals, consumed, recentMeals };
+
+      // 3. Compute live streak metrics from logged_at timestamps (last 180 days)
+      const sinceIso = getLocalDayRangeUtc(shiftLocalDate(todayLocal, -180)).startIso;
+      const { data: historyRows } = await supabase
+        .from("meals")
+        .select("logged_at")
+        .eq("user_id", user!.id)
+        .gte("logged_at", sinceIso);
+
+      const streak = computeStreakMetrics(
+        (historyRows || []).map((r) => r.logged_at)
+      );
+
+      return { goals, consumed, recentMeals, streak };
     }
   });
 
   const goals = data?.goals || { cal: 2000, p: 150, c: 200, f: 65 };
   const consumed = data?.consumed || { cal: 0, p: 0, c: 0, f: 0 };
   const recentMeals = data?.recentMeals || [];
+  const streak = data?.streak || {
+    currentStreak: 0,
+    longestStreak: 0,
+    daysThisWeek: 0,
+    weekLoggedFlags: [false, false, false, false, false, false, false],
+    totalDaysLogged: 0,
+  };
 
   // FAB Animation state
   const fabRotation = useSharedValue(0);
+  const fabScale = useSharedValue(1);
 
   const toggleFab = () => {
-    setIsFabOpen(!isFabOpen);
-    fabRotation.value = withSpring(isFabOpen ? 0 : 135, {
-      stiffness: 200,
-      damping: 20,
-    });
+    hapticLight();
+    const next = !isFabOpen;
+    setIsFabOpen(next);
+    fabRotation.value = withSpring(next ? 135 : 0, FLUID_SPRING);
   };
 
-  const fabIconStyle = useAnimatedStyle(() => {
-    return {
-      transform: [{ rotate: `${fabRotation.value}deg` }],
-    };
-  });
+  const fabIconStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${fabRotation.value}deg` }],
+  }));
+
+  const fabPressStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: fabScale.value }],
+  }));
 
   return (
     <View style={styles.container}>
@@ -147,29 +188,41 @@ export function DashboardView({
         showsVerticalScrollIndicator={false}
       >
         {/* Header */}
-        <View className="flex-row justify-between items-center px-6 pt-6 pb-4">
+        <View
+          className="flex-row justify-between items-center px-6 pb-4"
+          style={{ paddingTop: Math.max(insets.top, 16) }}
+        >
           <Text className="text-2xl font-bold text-white tracking-wide">
             NutriTrack
           </Text>
           <View className="flex-row items-center gap-3">
             <Pressable
-              onPress={() => setShowStreakScreen(true)}
+              onPress={() => {
+                hapticLight();
+                setShowStreakScreen(true);
+              }}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel={`Current streak: ${streak.currentStreak} days`}
               style={({ pressed }) => [
-                { transform: [{ scale: pressed ? 0.95 : 1 }] },
+                { transform: [{ scale: pressed ? 0.97 : 1 }], opacity: pressed ? 0.85 : 1 },
               ]}
-              className="flex-row items-center gap-1.5 bg-[#2a1705] border border-orange-900/30 px-3 py-1.5 rounded-full"
+              className="flex-row items-center gap-1.5 bg-[#2a1705] border border-orange-900/30 px-3 min-h-[36px] rounded-full"
             >
               <Feather name="activity" size={16} color="#f97316" />
-              <Text className="text-orange-400 text-sm font-bold">3d</Text>
+              <Text style={TABULAR_NUMS} className="text-orange-400 text-sm font-bold">{streak.currentStreak}d</Text>
             </Pressable>
-            <Pressable 
+            <Pressable
               onPress={onOpenProfile}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Open profile"
               style={({ pressed }) => [
-                { transform: [{ scale: pressed ? 0.95 : 1 }] },
+                { transform: [{ scale: pressed ? 0.97 : 1 }], opacity: pressed ? 0.85 : 1 },
               ]}
-              className="w-9 h-9 items-center justify-center bg-zinc-900 border border-zinc-800 rounded-full"
+              className="w-11 h-11 items-center justify-center bg-zinc-900 border border-zinc-800 rounded-full"
             >
-               <Feather name="user" size={18} color="#a1a1aa" />
+              <Feather name="user" size={18} color="#a1a1aa" />
             </Pressable>
           </View>
         </View>
@@ -204,7 +257,7 @@ export function DashboardView({
           <View className="bg-zinc-900 rounded-[32px] p-6 border border-zinc-800/50 mb-6">
             <View className="flex-row justify-between items-center mb-6">
               <Text className="text-lg font-bold text-white">Macros</Text>
-              <Pressable onPress={() => onOpenDayDetail?.(new Date().toISOString().split("T")[0])}>
+              <Pressable onPress={() => onOpenDayDetail?.(getLocalDateString())}>
                 <Text className="text-green-500 text-xs font-bold">
                   View Details
                 </Text>
@@ -359,8 +412,18 @@ export function DashboardView({
       {/* Main FAB */}
       <AnimatedPressable
         onPress={toggleFab}
+        onPressIn={() => {
+          fabScale.value = withSpring(0.95, PRESS_SPRING);
+        }}
+        onPressOut={() => {
+          fabScale.value = withSpring(1, PRESS_SPRING);
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={isFabOpen ? "Close quick log menu" : "Open quick log menu"}
+        accessibilityState={{ expanded: isFabOpen }}
         className="absolute bottom-[96px] right-6 w-16 h-16 rounded-full items-center justify-center bg-green-500 z-50"
         style={[
+          fabPressStyle,
           {
             shadowColor: "#064e3b",
             shadowOffset: { width: 0, height: 4 },
@@ -379,10 +442,11 @@ export function DashboardView({
       <StreakScreen
         isOpen={showStreakScreen}
         onClose={() => setShowStreakScreen(false)}
-        currentStreak={3}
-        longestStreak={14}
-        daysThisWeek={5}
-        totalDaysLogged={42}
+        currentStreak={streak.currentStreak}
+        longestStreak={streak.longestStreak}
+        daysThisWeek={streak.daysThisWeek}
+        weekLoggedFlags={streak.weekLoggedFlags}
+        totalDaysLogged={streak.totalDaysLogged}
       />
     </View>
   );
@@ -406,12 +470,12 @@ function FabAction({
 }) {
   return (
     <Animated.View
-      entering={SlideInDown.springify().damping(20).delay(delay)}
-      exiting={SlideOutDown.duration(200)}
+      entering={SlideInDown.duration(220).delay(delay)}
+      exiting={SlideOutDown.duration(160)}
       className="flex-row items-center gap-4 mb-5"
     >
       <View style={{ alignItems: "flex-end" }}>
-        <Text className="text-white font-bold text-base tracking-wide shadow-black shadow-sm">
+        <Text className="text-white font-bold text-base tracking-wide">
           {label}
         </Text>
         {disabled && tooltip && (
@@ -419,11 +483,17 @@ function FabAction({
         )}
       </View>
       <Pressable
-        onPress={disabled ? undefined : onPress}
+        onPress={disabled ? undefined : () => {
+          hapticLight();
+          onPress();
+        }}
+        disabled={disabled}
+        accessibilityRole="button"
+        accessibilityLabel={label}
         style={({ pressed }) => [
           {
-            transform: [{ scale: pressed && !disabled ? 0.9 : 1 }],
-            opacity: disabled ? 0.4 : 1,
+            transform: [{ scale: pressed && !disabled ? 0.96 : 1 }],
+            opacity: disabled ? 0.4 : pressed ? 0.85 : 1,
           },
         ]}
         className="w-14 h-14 rounded-full bg-zinc-800 items-center justify-center border border-zinc-700"

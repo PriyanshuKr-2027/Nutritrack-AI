@@ -7,12 +7,14 @@ import {
   ScrollView,
   Platform,
   KeyboardAvoidingView,
+  Alert,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { FoodItemData } from "./SearchFoodView";
 import { supabase } from "../lib/supabase";
+import { validateMacroValue } from "../lib/validation";
 
 interface CreateCustomFoodViewProps {
   onBack: () => void;
@@ -64,33 +66,74 @@ export function CreateCustomFoodView({
   const handleSubmit = async () => {
     if (!isValid) return;
 
+    const checks = [
+      validateMacroValue(calories, "Calories", true),
+      validateMacroValue(protein, "Protein"),
+      validateMacroValue(carbs, "Carbs"),
+      validateMacroValue(fat, "Fat"),
+    ];
+    const invalid = checks.find((c) => !c.valid);
+    if (invalid) {
+      Alert.alert("Invalid value", invalid.error || "Check your nutrition values.");
+      return;
+    }
+
     setIsSaving(true);
     try {
-      const cals = parseInt(calories) || 0;
+      const cals = parseFloat(calories) || 0;
       const p = parseFloat(protein) || 0;
       const c = parseFloat(carbs) || 0;
       const f = parseFloat(fat) || 0;
+      const cleanIngredients = ingredients.map((i) => i.trim()).filter(Boolean);
+      const servingUnit = portionType === "quantity" ? "pieces" : "serving";
+      const servingWeightG = 100;
 
-      const { data: { user } } = await supabase.auth.getUser();
-      
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      let savedId: string | undefined;
       if (user) {
-        const { error } = await supabase
-          .from('custom_foods') // Storing user custom foods here for now as requested
+        const basePayload = {
+          user_id: user.id,
+          name: name.trim(),
+          calories_per_100g: cals,
+          protein_per_100g: p,
+          carbs_per_100g: c,
+          fat_per_100g: f,
+        };
+
+        let { data: inserted, error } = await supabase
+          .from("custom_foods")
           .insert({
-            user_id: user.id,
-            name: name.trim(),
-            calories_per_100g: cals,
-            protein_per_100g: p,
-            carbs_per_100g: c,
-            fat_per_100g: f,
-          });
-          
-        if (error) {
-          console.warn("Could not save custom food to DB:", error);
+            ...basePayload,
+            ingredients: cleanIngredients,
+            serving_unit: servingUnit,
+            serving_weight_g: servingWeightG,
+          })
+          .select("id")
+          .single();
+
+        // Fallback if remote schema hasn't run 0001_schema.sql for the new columns yet
+        if (error && (error.code === "PGRST204" || error.code === "42703")) {
+          const retry = await supabase
+            .from("custom_foods")
+            .insert(basePayload)
+            .select("id")
+            .single();
+          inserted = retry.data;
+          error = retry.error;
         }
+
+        if (error) {
+          Alert.alert("Could not save custom food", error.message);
+          return;
+        }
+        savedId = inserted?.id;
       }
 
       const data: FoodItemData = {
+        id: savedId,
         name: name.trim(),
         mealType: category,
         calories: String(cals),
@@ -99,11 +142,15 @@ export function CreateCustomFoodView({
         fat: String(f),
         fiber: "0",
         sugar: "0",
-        servingSize: portionType === "quantity" ? "1" : "100", // Default baseline
-        unit: portionType === "quantity" ? "pieces" : "g",
+        servingSize: "100",
+        unit: servingUnit,
+        portionType: portionType === "quantity" ? "quantity" : "size",
+        source: "custom",
       };
 
       onComplete(data);
+    } catch (err: any) {
+      Alert.alert("Error", err?.message || "Could not create custom food.");
     } finally {
       setIsSaving(false);
     }
@@ -150,7 +197,7 @@ export function CreateCustomFoodView({
             onChangeText={setName}
             placeholder="e.g., Homemade Paratha"
             placeholderTextColor="#71717a"
-            className="w-full bg-zinc-900 rounded-2xl px-4 py-4 text-white border border-transparent focus:border-green-500"
+            className="w-full bg-zinc-900 rounded-2xl px-4 py-4 text-white border border-transparent"
           />
         </View>
 
@@ -289,7 +336,7 @@ export function CreateCustomFoodView({
                 placeholder="0"
                 placeholderTextColor="#71717a"
                 keyboardType="numeric"
-                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-4 text-white text-base focus:border-green-500"
+                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-4 text-white text-base"
               />
             </View>
             <View className="flex-1">
@@ -300,7 +347,7 @@ export function CreateCustomFoodView({
                 placeholder="0"
                 placeholderTextColor="#71717a"
                 keyboardType="numeric"
-                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-4 text-white text-base focus:border-green-500"
+                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-4 text-white text-base"
               />
             </View>
           </View>
@@ -314,7 +361,7 @@ export function CreateCustomFoodView({
                 placeholder="0"
                 placeholderTextColor="#71717a"
                 keyboardType="numeric"
-                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-4 text-white text-base focus:border-green-500"
+                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-4 text-white text-base"
               />
             </View>
             <View className="flex-1">
@@ -325,7 +372,7 @@ export function CreateCustomFoodView({
                 placeholder="0"
                 placeholderTextColor="#71717a"
                 keyboardType="numeric"
-                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-4 text-white text-base focus:border-green-500"
+                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-4 text-white text-base"
               />
             </View>
           </View>
@@ -349,7 +396,7 @@ export function CreateCustomFoodView({
                   placeholder="Ingredient name"
                   placeholderTextColor="#71717a"
                   autoFocus={ing === ""}
-                  className="flex-1 bg-zinc-900 rounded-xl px-4 py-3 text-white border border-zinc-800 focus:border-green-500 text-sm"
+                  className="flex-1 bg-zinc-900 rounded-xl px-4 py-3 text-white border border-zinc-800 text-sm"
                 />
                 <Pressable
                   onPress={() => removeIngredient(idx)}

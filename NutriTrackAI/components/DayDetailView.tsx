@@ -14,9 +14,22 @@ import Animated, {
   withSpring,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import { GestureDetector } from "react-native-gesture-handler";
 import { useQuery } from "@tanstack/react-query";
 import { supabase, useSession } from "../lib/supabase";
+import {
+  getLocalDateString,
+  getLocalDayRangeUtc,
+  shiftLocalDate,
+  formatDisplayDate,
+} from "../lib/dateUtils";
+import { queryKeys } from "../lib/queryKeys";
+import {
+  FLUID_SPRING,
+  TABULAR_NUMS,
+  hapticSelection,
+  useFluidDaySwipe,
+} from "../lib/motion";
 
 // Types
 export interface DayStats {
@@ -57,61 +70,77 @@ export function DayDetailView({
   const [viewDate, setViewDate] = useState(initialDate); // YYYY-MM-DD format
   const [isNutrientsExpanded, setIsNutrientsExpanded] = useState(false);
 
-  const { data: currentDay, isLoading } = useQuery({
-    queryKey: ["dayStats", user?.id, viewDate],
+  const todayStr = getLocalDateString();
+
+  const { data: currentDay, isLoading, error: queryError } = useQuery({
+    queryKey: queryKeys.dayStats(user?.id, viewDate),
     queryFn: async () => {
-      // Get profile goals
       const { data: profile } = await supabase
         .from("profiles")
         .select("calorie_goal, protein_goal_g, carbs_goal_g, fat_goal_g")
         .eq("id", user!.id)
-        .single();
+        .maybeSingle();
 
-      // Get meals for the day
-      const { data: meals } = await supabase
+      // Join label_nutrients under meal_items (sodium_mg & sugar_g live on label_nutrients, not meal_items).
+      const { startIso, endIso } = getLocalDayRangeUtc(viewDate);
+      const { data: meals, error: mealsError } = await supabase
         .from("meals")
         .select(`
           id, meal_type, logged_at, total_calories, total_protein_g, total_carbs_g, total_fat_g,
-          meal_items(id, carbs_g, sodium_mg, sugar_g)
+          meal_items(
+            id, calories, protein_g, carbs_g, fat_g,
+            label_nutrients(sodium_mg, sugar_g)
+          )
         `)
         .eq("user_id", user!.id)
-        .gte("logged_at", `${viewDate}T00:00:00.000Z`)
-        .lte("logged_at", `${viewDate}T23:59:59.999Z`);
+        .gte("logged_at", startIso)
+        .lte("logged_at", endIso);
+
+      if (mealsError) throw mealsError;
 
       let tCal = 0, tPro = 0, tCarb = 0, tFat = 0;
-      let tFiber = 0, tSugar = 0, tSodium = 0;
-      let dayMeals: any[] = [];
+      const tFiber = 0;
+      let tSugar = 0, tSodium = 0;
+      const dayMeals: { id: string; type: string; calories: number }[] = [];
 
       if (meals) {
         meals.forEach((m: any) => {
-          tCal += Math.round(m.total_calories || 0);
-          tPro += Math.round(m.total_protein_g || 0);
-          tCarb += Math.round(m.total_carbs_g || 0);
-          tFat += Math.round(m.total_fat_g || 0);
-          
-          if (m.meal_items) {
-             m.meal_items.forEach((item: any) => {
-               // Fake fiber for now since IFCT database doesn't pass fiber through to meal_items
-               // But we do have sodium and sugar if OCR was used... 
-               tSodium += Math.round(item.sodium_mg || 0);
-               tSugar += Math.round(item.sugar_g || 0);
-             });
-          }
+          const items = Array.isArray(m.meal_items) ? m.meal_items : [];
+          const sumCal = items.reduce((s: number, i: any) => s + Number(i.calories || 0), 0);
+          const sumPro = items.reduce((s: number, i: any) => s + Number(i.protein_g || 0), 0);
+          const sumCarb = items.reduce((s: number, i: any) => s + Number(i.carbs_g || 0), 0);
+          const sumFat = items.reduce((s: number, i: any) => s + Number(i.fat_g || 0), 0);
 
+          const mealCal = Math.round(Number(m.total_calories || 0) || sumCal);
+          const mealPro = Math.round(Number(m.total_protein_g || 0) || sumPro);
+          const mealCarb = Math.round(Number(m.total_carbs_g || 0) || sumCarb);
+          const mealFat = Math.round(Number(m.total_fat_g || 0) || sumFat);
+
+          tCal += mealCal;
+          tPro += mealPro;
+          tCarb += mealCarb;
+          tFat += mealFat;
+
+          items.forEach((item: any) => {
+            const ln = item.label_nutrients;
+            const lnList = Array.isArray(ln) ? ln : ln ? [ln] : [];
+            lnList.forEach((n: any) => {
+              tSodium += Math.round(Number(n?.sodium_mg || 0));
+              tSugar += Math.round(Number(n?.sugar_g || 0));
+            });
+          });
+
+          const rawType = String(m.meal_type || "snack").toLowerCase();
           dayMeals.push({
             id: String(m.id),
-            type: m.meal_type || 'Snack',
-            calories: Math.round(m.total_calories || 0),
+            type: rawType.charAt(0).toUpperCase() + rawType.slice(1),
+            calories: mealCal,
           });
         });
       }
 
-      const d = new Date(viewDate);
-      const isToday = d.toDateString() === new Date().toDateString();
-      const dateLabel = isToday ? "Today" : d.toLocaleDateString("en-US", { weekday: 'short', month: 'short', day: 'numeric' });
-
       return {
-        date: dateLabel,
+        date: formatDisplayDate(viewDate),
         totalCalories: tCal,
         goalCalories: profile?.calorie_goal || 2000,
         macros: {
@@ -126,48 +155,34 @@ export function DayDetailView({
     enabled: !!user,
   });
 
-  // Swipe Handlers
+  // Swipe Handlers (1:1 UI-thread tracking, rubber-band at Today, velocity projection)
   const handlePrevDay = () => {
-    const d = new Date(viewDate);
-    d.setDate(d.getDate() - 1);
-    setViewDate(d.toISOString().split("T")[0]);
+    setViewDate((prev) => shiftLocalDate(prev, -1));
   };
 
   const handleNextDay = () => {
-    const todayStr = new Date().toISOString().split("T")[0];
-    if (viewDate < todayStr) {
-      const d = new Date(viewDate);
-      d.setDate(d.getDate() + 1);
-      setViewDate(d.toISOString().split("T")[0]);
-    }
+    setViewDate((prev) => (prev < todayStr ? shiftLocalDate(prev, 1) : prev));
   };
 
-  const panGesture = Gesture.Pan()
-    .onEnd((e: any) => {
-      // Swipe Right -> View Prev Day (visually scrolling left reveals previous)
-      if (e.translationX > 50) {
-        handlePrevDay();
-      }
-      // Swipe Left -> View Next Day
-      if (e.translationX < -50) {
-        handleNextDay();
-      }
-    });
+  const canGoNext = viewDate < todayStr;
+  const { gesture: panGesture, animatedStyle: daySwipeStyle } = useFluidDaySwipe(
+    handlePrevDay,
+    handleNextDay,
+    canGoNext
+  );
 
-  // Helper for progress bar width
+  // Helper for progress bar width (guard against goal <= 0 -> NaN)
   const getProgress = (current: number, goal: number) =>
-    Math.min((current / goal) * 100, 100);
+    Math.min(Math.max((current / Math.max(1, goal)) * 100, 0), 100);
 
-  // Chevron Animation
-  const chevronStyle = useAnimatedStyle(() => {
-    return {
-      transform: [
-        {
-          rotate: withSpring(isNutrientsExpanded ? "180deg" : "0deg"),
-        },
-      ],
-    };
-  });
+  // Chevron Animation (critically damped, zero overshoot)
+  const chevronStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        rotate: withSpring(isNutrientsExpanded ? "180deg" : "0deg", FLUID_SPRING),
+      },
+    ],
+  }));
 
   return (
     <View className="flex-1 bg-black w-full relative">
@@ -188,8 +203,15 @@ export function DayDetailView({
 
         <View className="flex-row items-center gap-4">
           <Pressable
-            onPress={handlePrevDay}
-            className="p-2"
+            onPress={() => {
+              hapticSelection();
+              handlePrevDay();
+            }}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Previous day"
+            style={({ pressed }) => [{ opacity: pressed ? 0.6 : 1 }]}
+            className="w-11 h-11 items-center justify-center rounded-full"
           >
             <Feather
               name="chevron-left"
@@ -197,18 +219,25 @@ export function DayDetailView({
               color="#a1a1aa"
             />
           </Pressable>
-          <Text className="text-lg font-bold w-32 text-center text-white">
+          <Text className="text-lg font-bold min-w-[116px] text-center text-white">
             {currentDay?.date}
           </Text>
           <Pressable
-            onPress={handleNextDay}
-            disabled={viewDate >= new Date().toISOString().split("T")[0]}
-            className="p-2"
+            onPress={() => {
+              hapticSelection();
+              handleNextDay();
+            }}
+            disabled={!canGoNext}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Next day"
+            style={({ pressed }) => [{ opacity: pressed && canGoNext ? 0.6 : 1 }]}
+            className="w-11 h-11 items-center justify-center rounded-full"
           >
             <Feather
               name="chevron-right"
               size={24}
-              color={viewDate >= new Date().toISOString().split("T")[0] ? "#3f3f46" : "#a1a1aa"}
+              color={!canGoNext ? "#3f3f46" : "#a1a1aa"}
             />
           </Pressable>
         </View>
@@ -216,9 +245,10 @@ export function DayDetailView({
         <View className="w-10" />
       </View>
 
-      {/* Main Content Area with Swipe */}
+      {/* Main Content Area with 1:1 Swipe */}
       <GestureDetector gesture={panGesture}>
-        <ScrollView
+        <Animated.ScrollView
+          style={daySwipeStyle}
           className="flex-1 px-6"
           contentContainerStyle={{ paddingBottom: 120, paddingTop: 24 }}
           showsVerticalScrollIndicator={false}
@@ -229,11 +259,20 @@ export function DayDetailView({
               Total Calories
             </Text>
             {isLoading ? (
-               <ActivityIndicator color="#22c55e" size="large" />
+              <ActivityIndicator color="#22c55e" size="large" />
+            ) : queryError ? (
+              <View className="bg-red-500/10 border border-red-500/30 rounded-2xl p-5">
+                <Text className="text-red-400 text-sm text-center">
+                  Could not load data for this day.
+                </Text>
+              </View>
             ) : currentDay ? (
             <View className="bg-zinc-900 rounded-[32px] p-6 border border-zinc-800">
               <View className="items-center">
-                <Text className="text-5xl font-bold text-white tracking-tight mb-2">
+                <Text
+                  style={[TABULAR_NUMS, { letterSpacing: -1, lineHeight: 52 }]}
+                  className="text-5xl font-bold text-white mb-2"
+                >
                   {currentDay.totalCalories.toLocaleString()}{" "}
                   <Text className="text-xl text-zinc-500 font-medium">kcal</Text>
                 </Text>
@@ -396,10 +435,11 @@ export function DayDetailView({
             </Text>
             <View className="bg-zinc-900 rounded-[32px] overflow-hidden border border-zinc-800">
               {currentDay.meals.map((meal, idx) => {
+                const lowerType = meal.type.toLowerCase();
                 let dotColor = "bg-purple-400";
-                if (meal.type === "Breakfast") dotColor = "bg-orange-400";
-                if (meal.type === "Lunch") dotColor = "bg-yellow-400";
-                if (meal.type === "Dinner") dotColor = "bg-blue-400";
+                if (lowerType === "breakfast") dotColor = "bg-orange-400";
+                if (lowerType === "lunch") dotColor = "bg-yellow-400";
+                if (lowerType === "dinner") dotColor = "bg-blue-400";
 
                 return (
                   <Pressable
@@ -440,7 +480,7 @@ export function DayDetailView({
           </View>
           </>
         )}
-        </ScrollView>
+        </Animated.ScrollView>
       </GestureDetector>
     </View>
   );

@@ -6,9 +6,76 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[]
 
+export type FoodSearchRow = {
+  id: string
+  name: string
+  calories_per_100g: number | null
+  protein_per_100g: number | null
+  carbs_per_100g: number | null
+  fat_per_100g: number | null
+  fiber_per_100g: number | null
+  source: string
+}
+
+export type LogMealResultRow = {
+  meal_id: string
+  total_calories: number
+  total_protein_g: number
+  total_carbs_g: number
+  total_fat_g: number
+}
+
 export type Database = {
   public: {
     Tables: {
+      ai_generated_foods: {
+        Row: {
+          calories_per_100g: number
+          carbs_per_100g: number
+          confidence: number | null
+          created_at: string | null
+          fat_per_100g: number
+          fiber_per_100g: number
+          id: string
+          name: string
+          name_search: unknown
+          protein_per_100g: number
+          source: string
+          times_used: number
+          updated_at: string | null
+        }
+        Insert: {
+          calories_per_100g: number
+          carbs_per_100g?: number
+          confidence?: number | null
+          created_at?: string | null
+          fat_per_100g?: number
+          fiber_per_100g?: number
+          id?: string
+          name: string
+          name_search?: unknown
+          protein_per_100g?: number
+          source: string
+          times_used?: number
+          updated_at?: string | null
+        }
+        Update: {
+          calories_per_100g?: number
+          carbs_per_100g?: number
+          confidence?: number | null
+          created_at?: string | null
+          fat_per_100g?: number
+          fiber_per_100g?: number
+          id?: string
+          name?: string
+          name_search?: unknown
+          protein_per_100g?: number
+          source?: string
+          times_used?: number
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
       api_daily_usage: {
         Row: {
           call_count: number
@@ -34,8 +101,11 @@ export type Database = {
           created_at: string | null
           fat_per_100g: number | null
           id: string
+          ingredients: string[] | null
           name: string
           protein_per_100g: number | null
+          serving_unit: string | null
+          serving_weight_g: number | null
           user_id: string | null
         }
         Insert: {
@@ -44,8 +114,11 @@ export type Database = {
           created_at?: string | null
           fat_per_100g?: number | null
           id?: string
+          ingredients?: string[] | null
           name: string
           protein_per_100g?: number | null
+          serving_unit?: string | null
+          serving_weight_g?: number | null
           user_id?: string | null
         }
         Update: {
@@ -54,8 +127,11 @@ export type Database = {
           created_at?: string | null
           fat_per_100g?: number | null
           id?: string
+          ingredients?: string[] | null
           name?: string
           protein_per_100g?: number | null
+          serving_unit?: string | null
+          serving_weight_g?: number | null
           user_id?: string | null
         }
         Relationships: [
@@ -74,33 +150,42 @@ export type Database = {
           carbs_per_100g: number | null
           fat_per_100g: number | null
           fiber_per_100g: number | null
+          food_code: string | null
           id: string
           local_names: string[] | null
           name: string
           name_search: unknown
           protein_per_100g: number | null
+          source_ref: string
+          verified: boolean
         }
         Insert: {
           calories_per_100g?: number | null
           carbs_per_100g?: number | null
           fat_per_100g?: number | null
           fiber_per_100g?: number | null
+          food_code?: string | null
           id?: string
           local_names?: string[] | null
           name: string
           name_search?: unknown
           protein_per_100g?: number | null
+          source_ref?: string
+          verified?: boolean
         }
         Update: {
           calories_per_100g?: number | null
           carbs_per_100g?: number | null
           fat_per_100g?: number | null
           fiber_per_100g?: number | null
+          food_code?: string | null
           id?: string
           local_names?: string[] | null
           name?: string
           name_search?: unknown
           protein_per_100g?: number | null
+          source_ref?: string
+          verified?: boolean
         }
         Relationships: []
       }
@@ -349,6 +434,34 @@ export type Database = {
       increment_api_usage: {
         Args: { p_date: string; p_provider: string }
         Returns: undefined
+      }
+      increment_food_usage: {
+        Args: { p_food_id: string }
+        Returns: undefined
+      }
+      log_meal_with_items: {
+        Args: {
+          p_day_end: string
+          p_day_start: string
+          p_detection_source: string
+          p_items: Json
+          p_label?: Json | null
+          p_logged_at: string
+          p_meal_type: string
+        }
+        Returns: LogMealResultRow[]
+      }
+      resolve_food_nutrition: {
+        Args: { p_name: string }
+        Returns: FoodSearchRow[]
+      }
+      search_all_foods: {
+        Args: { search_term: string }
+        Returns: FoodSearchRow[]
+      }
+      search_user_foods: {
+        Args: { p_limit?: number; p_term: string }
+        Returns: FoodSearchRow[]
       }
     }
     Enums: {

@@ -17,10 +17,13 @@ import Animated, {
   useAnimatedStyle,
   withSpring,
 } from "react-native-reanimated";
+import { GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ImageWithFallback } from "./ImageWithFallback";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase, useSession } from "../lib/supabase";
+import { invalidateMealQueries, queryKeys } from "../lib/queryKeys";
+import { TABULAR_NUMS, useFluidSheetDismiss } from "../lib/motion";
 
 // Removed unused mock MealDetailData
 const DEFAULT_IMAGE = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&q=80";
@@ -40,9 +43,14 @@ export function MealDetailView({
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
   const [showMenu, setShowMenu] = useState(false);
+  const menuSheet = useFluidSheetDismiss(() => setShowMenu(false), 260);
+
+  React.useEffect(() => {
+    if (showMenu) menuSheet.reset();
+  }, [showMenu]);
 
   const { data: mealData, isLoading } = useQuery({
-    queryKey: ["meal", mealId],
+    queryKey: queryKeys.meal(mealId),
     queryFn: async () => {
       const { data, error } = await supabase
         .from("meals")
@@ -61,6 +69,25 @@ export function MealDetailView({
     enabled: !!mealId && !!user,
   });
 
+  // Compute totals from meal_items fallback if meals.total_* wasn't populated
+  const itemsList = Array.isArray(mealData?.meal_items) ? mealData.meal_items : [];
+  const totalCalories = Math.round(
+    Number(mealData?.total_calories || 0) ||
+      itemsList.reduce((s: number, i: any) => s + Number(i.calories || 0), 0)
+  );
+  const totalProtein = Math.round(
+    Number(mealData?.total_protein_g || 0) ||
+      itemsList.reduce((s: number, i: any) => s + Number(i.protein_g || 0), 0)
+  );
+  const totalCarbs = Math.round(
+    Number(mealData?.total_carbs_g || 0) ||
+      itemsList.reduce((s: number, i: any) => s + Number(i.carbs_g || 0), 0)
+  );
+  const totalFat = Math.round(
+    Number(mealData?.total_fat_g || 0) ||
+      itemsList.reduce((s: number, i: any) => s + Number(i.fat_g || 0), 0)
+  );
+
   const handleDelete = () => {
     Alert.alert(
       "Delete Meal",
@@ -75,8 +102,7 @@ export function MealDetailView({
               const { error } = await supabase.from("meals").delete().eq("id", mealId);
               if (error) throw error;
               
-              queryClient.invalidateQueries({ queryKey: ["historyMeals"] });
-              queryClient.invalidateQueries({ queryKey: ["dashboardData"] });
+              await invalidateMealQueries(queryClient, mealId);
               onBack();
             } catch (error) {
               console.error("Error deleting meal:", error);
@@ -90,7 +116,7 @@ export function MealDetailView({
 
   // Helper for progress bars
   const getProgress = (val: number, max: number) =>
-    Math.min(((val || 0) / max) * 100, 100);
+    Math.min(Math.max(((val || 0) / Math.max(1, max)) * 100, 0), 100);
 
   const formatTime = (isoString?: string) => {
     if (!isoString) return "";
@@ -171,8 +197,11 @@ export function MealDetailView({
                   Total Energy
                 </Text>
                 <View className="flex-row items-baseline justify-center gap-1">
-                  <Text className="text-5xl font-bold text-white tracking-tighter">
-                    {Math.round(mealData.total_calories || 0)}
+                  <Text
+                    style={[TABULAR_NUMS, { letterSpacing: -1, lineHeight: 52 }]}
+                    className="text-5xl font-bold text-white"
+                  >
+                    {totalCalories}
                   </Text>
                   <Text className="text-lg text-zinc-500 font-medium">kcal</Text>
                 </View>
@@ -183,12 +212,12 @@ export function MealDetailView({
                 <View>
                   <View className="flex-row justify-between text-sm mb-2">
                      <Text className="text-zinc-400 font-medium">Protein</Text>
-                     <Text className="text-white font-bold">{Math.round(mealData.total_protein_g || 0)}g</Text>
+                     <Text className="text-white font-bold">{totalProtein}g</Text>
                   </View>
                   <View className="h-2 w-full bg-zinc-800 rounded-full overflow-hidden flex-row">
                      <View 
                        className="h-full rounded-full bg-cyan-400" 
-                       style={{ width: `${getProgress(mealData.total_protein_g || 0, 100)}%` }} 
+                       style={{ width: `${getProgress(totalProtein, 100)}%` }} 
                      />
                   </View>
                 </View>
@@ -197,12 +226,12 @@ export function MealDetailView({
                 <View>
                   <View className="flex-row justify-between text-sm mb-2">
                      <Text className="text-zinc-400 font-medium">Carbs</Text>
-                     <Text className="text-white font-bold">{Math.round(mealData.total_carbs_g || 0)}g</Text>
+                     <Text className="text-white font-bold">{totalCarbs}g</Text>
                   </View>
                   <View className="h-2 w-full bg-zinc-800 rounded-full overflow-hidden flex-row">
                      <View 
                        className="h-full rounded-full bg-yellow-400" 
-                       style={{ width: `${getProgress(mealData.total_carbs_g || 0, 150)}%` }} 
+                       style={{ width: `${getProgress(totalCarbs, 150)}%` }} 
                      />
                   </View>
                 </View>
@@ -211,12 +240,12 @@ export function MealDetailView({
                 <View>
                   <View className="flex-row justify-between text-sm mb-2">
                      <Text className="text-zinc-400 font-medium">Fat</Text>
-                     <Text className="text-white font-bold">{Math.round(mealData.total_fat_g || 0)}g</Text>
+                     <Text className="text-white font-bold">{totalFat}g</Text>
                   </View>
                   <View className="h-2 w-full bg-zinc-800 rounded-full overflow-hidden flex-row">
                      <View 
                        className="h-full rounded-full bg-blue-500" 
-                       style={{ width: `${getProgress(mealData.total_fat_g || 0, 50)}%` }} 
+                       style={{ width: `${getProgress(totalFat, 50)}%` }} 
                      />
                   </View>
                 </View>
@@ -274,12 +303,16 @@ export function MealDetailView({
             onPress={() => setShowMenu(false)}
           />
 
-          <Animated.View
-            entering={SlideInDown.springify().damping(25).stiffness(300)}
-            exiting={SlideOutDown}
-            className="bg-zinc-900 rounded-t-3xl p-6 border-t border-zinc-800 shadow-2xl"
-            style={{ paddingBottom: Math.max(insets.bottom, 24) }}
-          >
+          <GestureDetector gesture={menuSheet.gesture}>
+            <Animated.View
+              entering={SlideInDown.duration(260)}
+              exiting={SlideOutDown.duration(200)}
+              className="bg-zinc-900 rounded-t-3xl p-6 border-t border-zinc-800"
+              style={[
+                menuSheet.animatedStyle,
+                { paddingBottom: Math.max(insets.bottom, 24) },
+              ]}
+            >
             <View className="w-12 h-1 bg-zinc-700 rounded-full mx-auto mb-6 opacity-50" />
 
             <Pressable
@@ -308,7 +341,8 @@ export function MealDetailView({
             >
               <Text className="text-zinc-500 font-medium text-base">Cancel</Text>
             </Pressable>
-          </Animated.View>
+            </Animated.View>
+          </GestureDetector>
         </View>
       </Modal>
     </View>

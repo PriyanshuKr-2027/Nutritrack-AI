@@ -1,31 +1,82 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from './supabase';
+import { getFoodImage } from './nutritionLookup';
 import type { FoodItem } from './nutritionLookup';
 
 export interface CachedMealPattern {
   fingerprint: string;
   mealType: string;
   frequency: number;
-  typicalHours: number[];
-  items: FoodItem[]; // The last saved item shape for this meal
+  typicalMinutes: number[]; // minutes since local midnight (0..1439)
+  items: FoodItem[];
 }
 
-const CACHE_KEY = 'meal_patterns';
+const VALID_FOOD_SOURCES = new Set<FoodItem['food_source']>([
+  'ifct',
+  'usda',
+  'ai_generated',
+  'openfoodfacts',
+  'custom',
+]);
+const TIME_WINDOW_MINUTES = 90;
+const MIN_JACCARD_OVERLAP = 0.5;
 
-/**
- * Sync overall meal history for the user from Supabase and cache recurrent combinations locally.
- */
+function getCacheKey(userId: string): string {
+  return `meal_patterns:${userId}`;
+}
+
+function normalizeFoodName(name: string): string {
+  return (name || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function computeJaccardOverlap(aNames: string[], bNames: string[]): number {
+  const aSet = new Set(aNames.map(normalizeFoodName).filter(Boolean));
+  const bSet = new Set(bNames.map(normalizeFoodName).filter(Boolean));
+  if (aSet.size === 0 || bSet.size === 0) return 0;
+
+  let intersection = 0;
+  for (const name of aSet) {
+    if (bSet.has(name)) intersection += 1;
+  }
+  const union = aSet.size + bSet.size - intersection;
+  return union === 0 ? 0 : intersection / union;
+}
+
+export function isWithinCircularMinutes(a: number, b: number, windowMin = TIME_WINDOW_MINUTES): boolean {
+  const diff = Math.abs(a - b) % 1440;
+  const circular = Math.min(diff, 1440 - diff);
+  return circular <= windowMin;
+}
+
+export async function clearMealCache(userId?: string): Promise<void> {
+  try {
+    if (userId) {
+      await AsyncStorage.removeItem(getCacheKey(userId));
+    } else {
+      const keys = await AsyncStorage.getAllKeys();
+      const mealKeys = keys.filter((k) => k === 'meal_patterns' || k.startsWith('meal_patterns:'));
+      if (mealKeys.length > 0) await AsyncStorage.multiRemove(mealKeys);
+    }
+  } catch (err) {
+    console.warn('[mealCache] Error clearing cache:', err);
+  }
+}
+
 export async function syncMealPatterns(userId: string): Promise<void> {
   if (!userId) return;
 
   try {
-    // 1. Fetch last 30 meals with their items
     const { data: meals, error } = await supabase
       .from('meals')
       .select(`
-        id, 
-        meal_type, 
-        logged_at, 
+        id,
+        meal_type,
+        logged_at,
         meal_items ( id, food_name, calories, protein_g, carbs_g, fat_g, weight_g, quantity, food_source )
       `)
       .eq('user_id', userId)
@@ -33,50 +84,67 @@ export async function syncMealPatterns(userId: string): Promise<void> {
       .limit(30);
 
     if (error) throw error;
-    if (!meals || meals.length === 0) return;
 
-    // 2. Group by fingerprint (alphabetical join of food names)
+    // Clear stale cache cleanly when the user has zero logged meals.
+    if (!meals || meals.length === 0) {
+      await AsyncStorage.setItem(getCacheKey(userId), JSON.stringify([]));
+      return;
+    }
+
     const patternMap = new Map<string, CachedMealPattern>();
 
     for (const meal of meals) {
-      if (!meal.meal_items || !Array.isArray(meal.meal_items) || (meal.meal_items as any[]).length === 0) continue;
+      if (!meal.meal_items || !Array.isArray(meal.meal_items) || meal.meal_items.length === 0) {
+        continue;
+      }
 
       const itemsArr = meal.meal_items as any[];
-
-      // Ensure stable string
       const sortedNames = itemsArr
-        .map((i: any) => (i.food_name || '').toLowerCase().trim())
+        .map((i) => normalizeFoodName(i.food_name))
+        .filter(Boolean)
         .sort();
-      const fingerprint = sortedNames.join('|');
+      if (sortedNames.length === 0) continue;
 
-      const hour = new Date(meal.logged_at).getHours();
+      const fingerprint = sortedNames.join('|');
+      const d = new Date(meal.logged_at);
+      const minutes = d.getHours() * 60 + d.getMinutes();
 
       if (patternMap.has(fingerprint)) {
         const existing = patternMap.get(fingerprint)!;
         existing.frequency += 1;
-        existing.typicalHours.push(hour);
+        existing.typicalMinutes.push(minutes);
       } else {
-        // Map meal_items to the UI expect FoodItem shape
-        const items: FoodItem[] = itemsArr.map((i: any) => {
-          const qty = Math.max(1, i.quantity || 1);
-          const weight = i.weight_g || 100;
+        const items: FoodItem[] = itemsArr.map((i) => {
+          const qty = typeof i.quantity === 'number' && i.quantity > 0 ? i.quantity : 1;
+          const totalWeight = typeof i.weight_g === 'number' && i.weight_g > 0 ? i.weight_g : 100;
+          const unitWeight = totalWeight / qty;
+
+          const calPer100 = i.calories ? (i.calories / totalWeight) * 100 : 0;
+          const pPer100 = i.protein_g ? (i.protein_g / totalWeight) * 100 : 0;
+          const cPer100 = i.carbs_g ? (i.carbs_g / totalWeight) * 100 : 0;
+          const fPer100 = i.fat_g ? (i.fat_g / totalWeight) * 100 : 0;
+
+          const safeSource = VALID_FOOD_SOURCES.has(i.food_source)
+            ? (i.food_source as FoodItem['food_source'])
+            : 'custom';
+
+          const caloriesPerUnit = Math.round((unitWeight / 100) * calPer100);
+          const totalCalories = Math.round(((unitWeight * qty) / 100) * calPer100);
+
           return {
-            id: i.id,
+            id: String(i.id),
             name: i.food_name,
-            portion: `${weight}g`,
-            caloriesPerUnit: Math.round(i.calories / qty),
-            calories: i.calories,
-            calories_per_100g: i.calories ? (i.calories / weight) * 100 : 0,
-            protein_per_100g: i.protein_g ? (i.protein_g / weight) * 100 : 0,
-            carbs_per_100g: i.carbs_g ? (i.carbs_g / weight) * 100 : 0,
-            fat_per_100g: i.fat_g ? (i.fat_g / weight) * 100 : 0,
-            defaultWeight: Math.round(weight / qty),
-            unit: 'serving',
+            image: getFoodImage(i.food_name),
             quantity: qty,
-            source: i.food_source || 'db',
-            food_source: i.food_source || 'db',
-            confidence: 1,
-            image: '', // not stored
+            calories: totalCalories,
+            caloriesPerUnit,
+            unit: `${Math.round(unitWeight)}g`,
+            calories_per_100g: calPer100,
+            protein_per_100g: pPer100,
+            carbs_per_100g: cPer100,
+            fat_per_100g: fPer100,
+            defaultWeight: unitWeight,
+            food_source: safeSource,
           };
         });
 
@@ -84,48 +152,60 @@ export async function syncMealPatterns(userId: string): Promise<void> {
           fingerprint,
           mealType: meal.meal_type || 'snack',
           frequency: 1,
-          typicalHours: [hour],
+          typicalMinutes: [minutes],
           items,
         });
       }
     }
 
-    // 3. Keep patterns where frequency >= 3
-    const frequentPatterns = Array.from(patternMap.values()).filter(p => p.frequency >= 3);
-
-    // 4. Store in AsyncStorage
-    await AsyncStorage.setItem(CACHE_KEY, JSON.stringify(frequentPatterns));
+    const frequentPatterns = Array.from(patternMap.values()).filter((p) => p.frequency >= 3);
+    await AsyncStorage.setItem(getCacheKey(userId), JSON.stringify(frequentPatterns));
   } catch (err) {
     console.warn('[mealCache] Error syncing patterns:', err);
   }
 }
 
 /**
- * Checks local cache for a meal matching the current time window (+/- 1.5 hours)
+ * Return the most frequent cached pattern matching BOTH:
+ *  - exact circular +/- 90 minute window of current local time
+ *  - Jaccard item-name overlap >= 0.5 against detectedItems
  */
-export async function checkMealCache(): Promise<CachedMealPattern | null> {
+export async function checkMealCache(
+  userId: string,
+  detectedItems: FoodItem[] = [],
+): Promise<CachedMealPattern | null> {
+  if (!userId || detectedItems.length === 0) return null;
+
   try {
-    const raw = await AsyncStorage.getItem(CACHE_KEY);
+    const raw = await AsyncStorage.getItem(getCacheKey(userId));
     if (!raw) return null;
 
     const patterns: CachedMealPattern[] = JSON.parse(raw);
-    if (!patterns.length) return null;
+    if (!Array.isArray(patterns) || patterns.length === 0) return null;
 
-    const currentHour = new Date().getHours();
+    const now = new Date();
+    const currentMinutes = now.getHours() * 60 + now.getMinutes();
+    const detectedNames = detectedItems.map((i) => i.name);
 
     let bestMatch: CachedMealPattern | null = null;
-    let highestFreq = 0;
+    let bestScore = 0;
 
     for (const p of patterns) {
-      // Check if any typical hour is within +/- 1.5 hours. 
-      // (Simplified to integer hours: diff <= 1 or diff >= 23 allows 1 hr boundary)
-      const isMatch = p.typicalHours.some(h => {
-        const diff = Math.abs(h - currentHour);
-        return diff <= 1 || diff >= 23;
-      });
+      if (!Array.isArray(p.typicalMinutes)) continue;
+      const inWindow = p.typicalMinutes.some((m) =>
+        isWithinCircularMinutes(m, currentMinutes),
+      );
+      if (!inWindow) continue;
 
-      if (isMatch && p.frequency > highestFreq) {
-        highestFreq = p.frequency;
+      const overlap = computeJaccardOverlap(
+        detectedNames,
+        p.items.map((i) => i.name),
+      );
+      if (overlap < MIN_JACCARD_OVERLAP) continue;
+
+      const score = overlap * 100 + p.frequency;
+      if (score > bestScore) {
+        bestScore = score;
         bestMatch = p;
       }
     }

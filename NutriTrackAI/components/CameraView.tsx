@@ -1,10 +1,15 @@
-import React, { useRef, useState } from 'react';
-import { View, Pressable, StyleSheet, Text } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { View, Pressable, StyleSheet, Text, Alert } from 'react-native';
 import { CameraView as ExpoCameraView, CameraType, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ErrorModal } from './ErrorModal';
+import {
+  CAMERA_PRIVACY_NOTICE,
+  hasSeenPrivacyNotice,
+  markPrivacyNoticeSeen,
+} from '../lib/compliance';
 
 interface CameraViewProps {
   onClose: () => void;
@@ -20,22 +25,40 @@ export function CameraView({ onClose, onCapture }: CameraViewProps) {
   const [errorModal, setErrorModal] = useState<'camera' | 'generic' | null>(null);
   const cameraRef = useRef<ExpoCameraView>(null);
   const insets = useSafeAreaInsets();
+  const [noticeAccepted, setNoticeAccepted] = useState(true);
+
+  useEffect(() => {
+    hasSeenPrivacyNotice('camera').then((seen) => {
+      if (!seen) {
+        setNoticeAccepted(false);
+        Alert.alert('Camera Privacy', CAMERA_PRIVACY_NOTICE, [
+          { text: 'Cancel', style: 'cancel', onPress: onClose },
+          {
+            text: 'Continue',
+            onPress: async () => {
+              await markPrivacyNoticeSeen('camera');
+              setNoticeAccepted(true);
+            },
+          },
+        ]);
+      }
+    });
+  }, [onClose]);
 
   // ── Permission handling ─────────────────────────────────────────────────────
-  if (!permission) {
-    // Permission status loading
+  if (!permission || !noticeAccepted) {
     return <View style={{ flex: 1, backgroundColor: '#000' }} />;
   }
 
   if (!permission.granted) {
     return (
       <View style={{ flex: 1, backgroundColor: '#000' }}>
-        {/* Show the ErrorModal immediately for camera permission */}
         <ErrorModal
           visible
           type="camera"
+          openSettings={!permission.canAskAgain}
           onClose={onClose}
-          onRetry={requestPermission}
+          onRetry={permission.canAskAgain ? requestPermission : undefined}
           onManualEntry={onClose}
         />
       </View>
@@ -69,7 +92,7 @@ export function CameraView({ onClose, onCapture }: CameraViewProps) {
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      mediaTypes: ['images'],
       quality: 0.85,
       allowsEditing: false,
     });

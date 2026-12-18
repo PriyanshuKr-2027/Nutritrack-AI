@@ -96,16 +96,13 @@ export function LoginView({
         showsVerticalScrollIndicator={false}
       >
         <Animated.View
-          entering={FadeInDown.duration(400).springify()}
+          entering={FadeInDown.duration(260)}
           className="w-full max-w-sm self-center"
         >
           {/* Card */}
           <View className="bg-zinc-900 rounded-3xl p-8 border border-zinc-800 shadow-xl shadow-black">
             {/* Header */}
             <View className="flex-row items-center gap-3 mb-6">
-              <View className="w-10 h-10 rounded-full bg-zinc-800 items-center justify-center">
-                <Feather name="arrow-left" size={20} color="#a1a1aa" />
-              </View>
               <Text className="text-2xl font-bold text-white">Log in</Text>
             </View>
 
@@ -165,7 +162,7 @@ export function LoginView({
                     keyboardType="email-address"
                     autoCapitalize="none"
                     autoComplete="email"
-                    className="w-full bg-black border border-zinc-800 rounded-xl px-4 py-3 text-white focus:border-green-500"
+                    className="w-full bg-black border border-zinc-800 rounded-xl px-4 py-3 text-white"
                   />
                   {email.length > 0 && (
                     <View className="absolute right-3">
@@ -187,7 +184,7 @@ export function LoginView({
                     placeholder="Password"
                     placeholderTextColor="#52525b"
                     secureTextEntry={!showPassword}
-                    className="w-full bg-black border border-zinc-800 rounded-xl px-4 py-3 pr-10 text-white focus:border-green-500"
+                    className="w-full bg-black border border-zinc-800 rounded-xl px-4 py-3 pr-10 text-white"
                   />
                   <Pressable
                     onPress={() => setShowPassword(!showPassword)}

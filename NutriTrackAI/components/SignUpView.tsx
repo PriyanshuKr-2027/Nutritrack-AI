@@ -29,10 +29,12 @@ export function SignUpView({
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [infoMessage, setInfoMessage] = useState("");
   const [googleInfo, setGoogleInfo] = useState(false);
 
   const handleSubmit = async () => {
     setError("");
+    setInfoMessage("");
 
     if (!name.trim()) {
       setError("Please enter your name.");
@@ -48,7 +50,7 @@ export function SignUpView({
     }
 
     setIsLoading(true);
-    const { error: authError } = await supabase.auth.signUp({
+    const { data, error: authError } = await supabase.auth.signUp({
       email: email.trim(),
       password,
       options: {
@@ -59,9 +61,14 @@ export function SignUpView({
 
     if (authError) {
       setError(authError.message);
+      return;
     }
-    // On success: profile trigger fires, session created,
-    // useSession() in App.tsx routes to Onboarding automatically
+
+    if (!data?.session) {
+      setInfoMessage(
+        "Account created! Check your email to confirm your address before logging in."
+      );
+    }
   };
 
   const handleGoogleSignIn = () => {
@@ -104,7 +111,7 @@ export function SignUpView({
         showsVerticalScrollIndicator={false}
       >
         <Animated.View
-          entering={FadeInDown.duration(400).springify()}
+          entering={FadeInDown.duration(260)}
           className="w-full max-w-sm self-center"
         >
           {/* Card */}
@@ -152,7 +159,7 @@ export function SignUpView({
               )}
             </View>
 
-            {/* Error */}
+            {/* Error / Email Confirmation Notice */}
             {error ? (
               <Animated.View
                 entering={FadeInDown.duration(200)}
@@ -160,6 +167,14 @@ export function SignUpView({
                 className="bg-red-500/10 border border-red-500/30 rounded-xl p-3 mb-4"
               >
                 <Text className="text-red-400 text-xs text-center">{error}</Text>
+              </Animated.View>
+            ) : infoMessage ? (
+              <Animated.View
+                entering={FadeInDown.duration(200)}
+                exiting={FadeOutUp.duration(200)}
+                className="bg-green-500/10 border border-green-500/30 rounded-xl p-3 mb-4"
+              >
+                <Text className="text-green-400 text-xs text-center">{infoMessage}</Text>
               </Animated.View>
             ) : null}
 
@@ -176,7 +191,7 @@ export function SignUpView({
                     onChangeText={setName}
                     placeholder="Tayyab Sajjad"
                     placeholderTextColor="#52525b"
-                    className="w-full bg-black border border-zinc-800 rounded-xl px-4 py-3 text-white focus:border-green-500"
+                    className="w-full bg-black border border-zinc-800 rounded-xl px-4 py-3 text-white"
                   />
                   {name.length > 0 && (
                     <View className="absolute right-3">
@@ -200,7 +215,7 @@ export function SignUpView({
                     keyboardType="email-address"
                     autoCapitalize="none"
                     autoComplete="email"
-                    className="w-full bg-black border border-zinc-800 rounded-xl px-4 py-3 text-white focus:border-green-500"
+                    className="w-full bg-black border border-zinc-800 rounded-xl px-4 py-3 text-white"
                   />
                 </View>
               </View>
@@ -217,7 +232,7 @@ export function SignUpView({
                     placeholder="Password"
                     placeholderTextColor="#52525b"
                     secureTextEntry={!showPassword}
-                    className="w-full bg-black border border-zinc-800 rounded-xl px-4 py-3 pr-10 text-white focus:border-green-500"
+                    className="w-full bg-black border border-zinc-800 rounded-xl px-4 py-3 pr-10 text-white"
                   />
                   <Pressable
                     onPress={() => setShowPassword(!showPassword)}

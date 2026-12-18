@@ -40,7 +40,8 @@ export function ForgotPasswordView({
 
     setIsLoading(true);
     const { error: authError } = await supabase.auth.resetPasswordForEmail(
-      email.trim()
+      email.trim(),
+      { redirectTo: "nutritrackai://reset-password" }
     );
     setIsLoading(false);
 
@@ -80,15 +81,15 @@ export function ForgotPasswordView({
         <BackgroundDecorative />
 
         <Animated.View
-          entering={ZoomIn.duration(500).springify().damping(20).stiffness(200)}
-          className="w-20 h-20 bg-green-500 rounded-full items-center justify-center mb-6 shadow-xl shadow-green-900 self-center z-10"
+          entering={ZoomIn.duration(240)}
+          className="w-20 h-20 bg-green-500 rounded-full items-center justify-center mb-6 self-center z-10"
         >
-          <Feather name="check" size={36} color="black" style={{ fontWeight: "900" }} />
+          <Feather name="check" size={36} color="black" />
         </Animated.View>
 
         <Animated.View
-          entering={FadeInDown.duration(400).delay(200).springify()}
-          className="items-center bg-zinc-900 rounded-3xl p-8 max-w-sm w-full self-center border border-zinc-800 shadow-xl shadow-black z-10"
+          entering={FadeInDown.duration(260).delay(120)}
+          className="items-center bg-zinc-900 rounded-3xl p-8 max-w-sm w-full self-center border border-zinc-800 z-10"
         >
           <Text className="text-2xl font-bold text-white mb-2 text-center">
             Check Your Email
@@ -131,7 +132,7 @@ export function ForgotPasswordView({
         showsVerticalScrollIndicator={false}
       >
         <Animated.View
-          entering={FadeInDown.duration(400).springify()}
+          entering={FadeInDown.duration(260)}
           className="w-full max-w-sm self-center"
         >
           {/* Card */}
@@ -181,7 +182,7 @@ export function ForgotPasswordView({
                     keyboardType="email-address"
                     autoCapitalize="none"
                     autoComplete="email"
-                    className="w-full bg-black border border-zinc-800 rounded-xl px-4 py-3 text-white focus:border-green-500"
+                    className="w-full bg-black border border-zinc-800 rounded-xl px-4 py-3 text-white"
                   />
                   {email.length > 0 && (
                     <View className="absolute right-3">
