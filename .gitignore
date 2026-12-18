@@ -1,3 +1,10 @@
 *.zip
 *.pdf
 usda_extracted/
+
+# Local IDE config, launch video projects/renders, and ad-hoc screenshots
+/.gemini/
+/videos/
+/launch-motion/
+/screenshot/
+/Screenshot *.png
