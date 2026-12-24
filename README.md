@@ -1,366 +1,182 @@
-<p align="center">
-  <img src="https://img.shields.io/badge/React_Native-Expo-blue?style=for-the-badge&logo=expo" />
-  <img src="https://img.shields.io/badge/Backend-Supabase-3ecf8e?style=for-the-badge&logo=supabase" />
-  <img src="https://img.shields.io/badge/AI-Groq_%7C_OpenRouter-orange?style=for-the-badge" />
-  <img src="https://img.shields.io/badge/Status-V1_Development-yellow?style=for-the-badge" />
-</p>
+<div align="center">
 
 # 🍛 NutriTrack AI
 
-**AI-powered nutrition tracking built for Indian food.** Photo, voice (Hinglish), nutrition label scan, and manual entry — all backed by a deterministic database, never AI-hallucinated calories.
+**AI-powered nutrition tracking built for the way India eats.**
 
-> _"1 katori dal, 2 rotis, aadha plate biryani"_ — NutriTrack understands how Indians eat.
+Log meals by photo, Hinglish voice, nutrition label, barcode, or manual search. Confirm real-world portions such as a katori of dal or two rotis, then track your daily nutrition.
 
----
+![Version](https://img.shields.io/badge/version-1.0.0-16a34a?style=flat-square) ![Expo](https://img.shields.io/badge/Expo-SDK_55-000020?style=flat-square&logo=expo) ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&logo=typescript) ![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL-3ECF8E?style=flat-square&logo=supabase) ![Vitest](https://img.shields.io/badge/Tests-Vitest-6E9F18?style=flat-square&logo=vitest)
 
-## 📌 Problem
+[Features](#features) · [Architecture](#architecture) · [Technology](#technology-stack) · [Getting started](#getting-started) · [Testing](#testing)
 
-Existing nutrition apps are built around Western food databases and barcode scanning. Indians eating home-cooked meals, street food, and restaurant food have no reliable way to track nutrition. Manual logging is tedious, and AI-based calorie estimation is untrustworthy.
+</div>
 
-**NutriTrack AI solves this** with three low-friction input methods backed by the **IFCT (Indian Food Composition Tables)** and **USDA** databases. AI identifies food. The database provides nutrition. The user confirms. Nothing is hallucinated.
+## The problem
 
----
+Logging Indian meals is often difficult in nutrition trackers built around packaged foods, Western serving sizes, and English-only search. Home-cooked recipes and mixed plates also make it difficult for AI to estimate calories directly from a photo.
 
-## ✨ Features
+NutriTrack AI makes food logging more practical by combining multimodal input with Indian food-composition data, editable portion sizes, and a database-first nutrition engine. The aim is to make a meal as easy to log as saying **"aaj lunch mein 2 roti aur sabzi thi."**
 
-### 📷 Photo Logging
+## Features
 
-Snap a photo of your meal — AI detects every item on your plate (including thali plates with 5+ items), looks up nutrition from the database, and lets you adjust portions before saving.
+| Feature | What it does |
+| --- | --- |
+| 📷 **Photo logging** | Capture a meal or choose a gallery image; identify multiple foods and confirm portions before saving. |
+| 🎙️ **Hinglish voice logging** | Transcribe a spoken meal description with Whisper and extract foods and quantities with an LLM. |
+| 🏷️ **Nutrition label & barcode scan** | Extract label values with on-device ML Kit OCR or look up packaged products using OpenFoodFacts. |
+| 🔎 **Search & custom food** | Search nutrition catalogs by food names and local aliases, adjust servings, and create custom entries. |
+| 🍽️ **Indian portions** | Use serving sizes from the Indian Nutrient Databank (INDB), supported by familiar portion defaults. |
+| 📊 **Nutrition dashboard** | Track calories, protein, carbohydrates, fats, fiber, and available sugar/sodium values; review meal history and weekly/monthly trends. |
+| 🎯 **Personalized goals** | Calculate estimated calorie and macro targets with Mifflin–St Jeor BMR, activity multipliers, target timeline and built-in guardrails. |
+| ⭐ **Quick logging** | Save favorite foods, copy yesterday’s meals, and reuse recognized meal patterns. |
+| 🔄 **Offline resilience** | Cache query results locally and queue meal entries for synchronization when connectivity returns. Cloud AI recognition still needs an internet connection. |
+| 🔔 **Reminders & account controls** | Schedule local reminders, export account data, and request account deletion through the app. |
 
-### 🎤 Voice Logging (Hinglish)
+## Architecture
 
-Say _"aaj lunch mein 2 roti aur sabzi thi"_ — Whisper transcribes, Llama parses the food items, and you confirm.
-
-### 📄 Label Scan
-
-Point your camera at a nutrition label — on-device OCR (ML Kit) extracts calories, protein, carbs, and fat instantly. **Zero API calls, works fully offline.**
-
-### ✏️ Manual Entry
-
-Search across 5,500+ foods (IFCT + USDA), or create your own custom food entries.
-
-### 📊 Dashboard & Trends
-
-Daily calorie & macro tracking with circular progress rings, weekly/monthly trend charts, and a full meal history with day-by-day detail views.
-
-### 🧮 Smart Goal Calculation
-
-Personalized calorie and macro targets using the **Mifflin-St Jeor** equation with target-week-aware deficits/surpluses (not a flat ±500 kcal). Protein set at **2g × body weight** per ISSN guidelines. Safety caps prevent dangerous deficits.
-
-### 🧠 Meal Cache
-
-Detects your eating patterns (≥3 occurrences, time-aware ±1.5hrs) and suggests _"Looks like your usual dinner?"_ — one tap to log.
-
----
-
-## 🏗️ Architecture
-
-```
-┌─────────────────────────────────────────────────────────┐
-│                  React Native App (Expo)                 │
-│                                                         │
-│  CameraView  VoiceRecordView  ScanLabelView  SearchFood │
-│       │            │               │              │     │
-│  ┌────▼────────────▼───┐    ┌──────▼───┐   ┌─────▼──┐  │
-│  │  Tier 1: Validate   │    │ ML Kit   │   │Supabase│  │
-│  │  Tier 2: Cache      │    │ OCR      │   │  DB    │  │
-│  └──────────┬──────────┘    └──────────┘   └────────┘  │
-└─────────────┼───────────────────────────────────────────┘
-              │ HTTPS (JWT)
-┌─────────────▼───────────────────────────────────────────┐
-│          Supabase Edge Function: food-detect             │
-│                                                         │
-│  Photo mode:  Budget Router → Groq/OpenRouter           │
-│  Voice mode:  Groq Whisper → Groq Llama 3.1 8B          │
-│                                                         │
-│  All API keys in Supabase secrets — never in app binary │
-└─────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TD
+    A["React Native / Expo app"] --> B["Photo or voice input"]
+    A --> C["Label OCR / barcode / manual search"]
+    B --> D["Supabase Edge Function: food-detect"]
+    D --> E["Groq / OpenRouter: vision, transcription, parsing"]
+    E --> D
+    D --> F["Nutrition resolution: PostgreSQL"]
+    F --> G["Editable food and serving confirmation"]
+    C --> G
+    G --> H["Meal logging RPC + daily nutrition summary"]
+    H --> I["Dashboard, history and trends"]
+    G --> J["Local offline queue"]
+    J -->|"Reconnect"| H
 ```
 
-**Core principle:** AI identifies food names only. Nutrition always comes from the IFCT/USDA database. Nothing is ever hallucinated.
+### Key engineering decisions
 
----
+- **Database-first nutrition:** AI primarily identifies food and parses quantities; nutrition is resolved against reference data where possible. OpenFoodFacts and AI-generated estimates can serve as fallbacks for unmatched foods. The app tracks food source and lets users confirm or correct portions rather than treating every estimate as exact.
+- **Indian food catalog:** IFCT and INDB records supply Indian foods, aliases, serving units and weights. USDA data provides broader coverage. PostgreSQL trigram indexing supports fuzzy food-name search; the import pipeline validates nutrient ranges and energy consistency.
+- **Reliable meal logging:** TanStack Query persistence and a user-scoped AsyncStorage queue support offline logging of available food data. PostgreSQL RPCs handle meal items and daily nutrition summaries.
+- **AI service reliability:** Server-side provider routing, timeouts, fallback handling and per-user daily detection quotas keep AI calls controlled.
+- **Privacy and access:** Supabase Auth, row-level security policies, native secure session storage, server-side provider credentials and authenticated Edge Functions separate user data from the AI service. Account export, deletion and consent/disclaimer flows are included.
 
-## 🤖 AI Agents
+## Technology stack
 
-| Agent                 | Model             | Purpose                       | Provider             |
-| --------------------- | ----------------- | ----------------------------- | -------------------- |
-| **Vision Detector**   | Llama 4 Scout 17B | Identify food items in photos | Groq ×4 + OpenRouter |
-| **Voice Transcriber** | Whisper Large v3  | Hinglish speech → text        | Groq ×4              |
-| **Voice Parser**      | Llama 3.1 8B      | Parse transcript → food items | Groq ×4              |
-| **Label OCR**         | Google ML Kit     | Extract label nutrition data  | On-device (free)     |
+| Layer | Technologies |
+| --- | --- |
+| Mobile | React Native 0.83, Expo SDK 55, React 19, TypeScript |
+| UI & motion | NativeWind, Reanimated, Gesture Handler, SVG, Expo Haptics |
+| State & offline | TanStack React Query, query persistence, AsyncStorage, NetInfo |
+| Backend | Supabase Auth, PostgreSQL, Edge Functions, RLS, RPCs |
+| AI | Groq Llama 4 Scout, Whisper Large v3, Llama text models, OpenRouter fallback |
+| On-device & product data | ML Kit OCR, Expo Camera, Expo Audio, OpenFoodFacts |
+| Nutrition datasets | IFCT, INDB, USDA FoodData Central |
+| Testing | Vitest, TypeScript type checking |
 
-### Multi-Account Routing
+## Getting started
 
-True round-robin across 4 Groq accounts + OpenRouter backup = **4,200 free vision calls/day** (~3,000 DAU at $0/month). Failover triggers on 429 errors or when a provider hits 800 calls/day.
+The repository contains the mobile application and backend configuration. You need your own Supabase project and provider credentials for a full connected setup.
 
----
+### 1. Install the app dependencies
 
-## 🛠️ Tech Stack
-
-| Layer         | Technology                                       |
-| ------------- | ------------------------------------------------ |
-| **Frontend**  | React Native (Expo), TypeScript                  |
-| **State**     | Zustand (UI), TanStack React Query (server)      |
-| **Backend**   | Supabase (Auth, PostgreSQL, Edge Functions, RLS) |
-| **Vision AI** | Groq Llama 4 Scout, OpenRouter Qwen3-VL          |
-| **Voice AI**  | Groq Whisper Large v3 + Llama 3.1 8B             |
-| **OCR**       | `rn-mlkit-ocr` (Google ML Kit, on-device)        |
-| **Camera**    | `expo-camera`, `expo-image-manipulator`          |
-| **Audio**     | `expo-av`                                        |
-| **Storage**   | `expo-secure-store` (JWT), AsyncStorage (cache)  |
-
----
-
-## 🗄️ Database
-
-### Food Sources (Priority Order)
-
-1. **IFCT** — 528 Indian-specific entries (dal, roti, biryani, etc.)
-2. **USDA** — ~5,000 common foods
-3. **OpenFoodFacts API** — Runtime fallback for branded/packaged products
-4. **Custom foods** — User-created entries
-
-### Core Tables
-
-- `profiles` — User goals, BMR, TDEE, macro targets
-- `meals` — Logged meals with detection source tracking
-- `meal_items` — Individual food items with nutrition data
-- `ifct_foods` / `usda_foods` — Pre-seeded nutrition databases
-- `custom_foods` — User-created food entries
-- `label_nutrients` — Raw OCR-extracted label values
-- `api_daily_usage` — Provider call tracking for routing
-
-All tables have **Row Level Security (RLS)** — users can only access their own data.
-
----
-
-## 📱 Screens
-
-| Screen             | Component                | Triggered By           |
-| ------------------ | ------------------------ | ---------------------- |
-| Dashboard          | `DashboardView`          | Home tab               |
-| History            | `HistoryView`            | History tab            |
-| Trends             | `TrendsView`             | Trends tab             |
-| Profile            | `ProfileView`            | Profile tab            |
-| Camera             | `CameraView`             | FAB → Camera           |
-| Scanning           | `ScanningView`           | Photo capture          |
-| Multi-Item Confirm | `MultiItemConfirmView`   | AI detection complete  |
-| Voice Record       | `VoiceRecordView`        | FAB → Mic              |
-| Label Scan         | `ScanLabelView`          | FAB → Scan Label       |
-| Label Result       | `LabelResultView`        | Label capture          |
-| Search Food        | `SearchFoodView`         | FAB → Manual           |
-| Edit Entry         | `EditEntryView`          | Food selected          |
-| Create Custom Food | `CreateCustomFoodView`   | "Create custom"        |
-| Final Results      | `FinalResultsView`       | Any confirmed flow     |
-| Onboarding         | `CombinedOnboardingFlow` | First launch (4 steps) |
-
-**Navigation:** `App.tsx` uses a `currentFlow` state machine (`camera | voice | label | manual`) with z-index layered modals. All flows converge at `FinalResultsView`.
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-
-- Node.js 18+
-- Expo CLI (`npm install -g expo-cli`)
-- Supabase account
-- Groq API keys ×4 (free tier)
-- OpenRouter API key (free tier)
-
-### Installation
+Use a Node.js version compatible with Expo SDK 55, npm and the Android/iOS native development toolchain. Install the Supabase CLI for backend setup.
 
 ```bash
-# 1. Create Expo project
-npx create-expo-app NutriTrackAI --template blank-typescript
-cd NutriTrackAI
-
-# 2. Install dependencies
-npx expo install expo-camera expo-av expo-image-manipulator expo-file-system expo-secure-store
-npm install @supabase/supabase-js @tanstack/react-query zustand
-npm install @react-native-async-storage/async-storage
-npm install rn-mlkit-ocr
-
-# 3. Configure environment
+git clone https://github.com/PriyanshuKr-2027/Nutritrack-AI.git
+cd Nutritrack-AI/NutriTrackAI
+npm ci
 cp .env.example .env
-# Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY
+```
 
-# 4. Set Edge Function secrets
-supabase secrets set GROQ_KEY_1=gsk_xxxx
-supabase secrets set GROQ_KEY_2=gsk_xxxx
-supabase secrets set GROQ_KEY_3=gsk_xxxx
-supabase secrets set GROQ_KEY_4=gsk_xxxx
-supabase secrets set OPENROUTER_KEY=sk-or-xxxx
+On Windows PowerShell, the last command is `Copy-Item .env.example .env`.
 
-# 5. Deploy Edge Function
+Edit `NutriTrackAI/.env`:
+
+```dotenv
+EXPO_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+EXPO_PUBLIC_SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
+```
+
+Only the public Supabase project URL and anon key belong in the client configuration. Keep service-role credentials and AI provider secrets out of `.env` files bundled with the mobile app.
+
+### 2. Configure the backend
+
+From the repository root (`Nutritrack-AI`), link a dedicated development Supabase project, review/apply the included migrations, and deploy the functions:
+
+```bash
+supabase login
+supabase link --project-ref YOUR_PROJECT_REF
+supabase db push
 supabase functions deploy food-detect
-
-# 6. Start development
-npx expo start
+supabase functions deploy delete-account
 ```
 
-### Environment Variables
+Configure the provider keys you are authorized to use as **Edge Function secrets**, following [the environment template](NutriTrackAI/.env.example). The food detection function requires configured providers for cloud AI features; keys and quotas depend on your service plan.
 
-```env
-# App binary (safe — public by Supabase design)
-EXPO_PUBLIC_SUPABASE_URL=https://xxxx.supabase.co
-EXPO_PUBLIC_SUPABASE_ANON_KEY=eyJxxx
+### 3. Load nutrition data
 
-# Edge Function secrets (never in app binary)
-GROQ_KEY_1=gsk_xxxx
-GROQ_KEY_2=gsk_xxxx
-GROQ_KEY_3=gsk_xxxx
-GROQ_KEY_4=gsk_xxxx
-OPENROUTER_KEY=sk-or-xxxx
+The full reference nutrition datasets are not bundled in the repository. Use your authorized dataset copies and the provided preparation/import scripts:
+
+- [Prepare Indian food catalog](NutriTrackAI/scripts/prepare_indian_foods.py): validate and normalize IFCT/INDB inputs, including serving metadata and local aliases.
+- [Seed Indian foods](NutriTrackAI/scripts/seed_indian_foods.js): import the prepared JSON into the Supabase food catalog.
+- [Seed USDA foods](NutriTrackAI/scripts/seed_usda_foods.js): import supported FoodData Central JSON files.
+
+See the usage comments in each script. Use a service-role key only in a trusted local admin environment for data import, never in the app.
+
+### 4. Run the mobile app
+
+From `NutriTrackAI/`:
+
+```bash
+npm run android
+# Or on macOS with Xcode:
+npm run ios
 ```
 
----
+Native camera, microphone, barcode, and ML Kit OCR flows should be evaluated in a native build on a supported device. The project also exposes `npm start` and `npm run web` for development; web does not support every native feature.
 
-## 🔒 Security
+## Testing
 
-- **Zero API keys in app binary** — all secrets stored in Supabase Edge Function secrets
-- **RLS on all user tables** — users can only read/write their own data
-- **JWT auth** — all Edge Function calls require valid Supabase JWT
-- **APK-safe** — decompiling the APK reveals only the Supabase anon key (public by design)
+From the mobile app directory:
 
----
-
-## 🧮 Nutrition Calculation
-
-All calculations live in `lib/nutritionCalc.ts` — pure functions, zero dependencies, fully testable.
-
-| Step              | Formula                                     | Source                                |
-| ----------------- | ------------------------------------------- | ------------------------------------- |
-| **BMR**           | Mifflin-St Jeor (10w + 6.25h − 5a ± offset) | Most validated for general population |
-| **TDEE**          | BMR × activity multiplier (1.2–1.725)       | Standard energy expenditure model     |
-| **Goal Calories** | TDEE ± (weightDiff × 7700 ÷ days)           | Target-week aware, not flat ±500      |
-| **Protein**       | 2g × body_weight_kg                         | ISSN recommendation                   |
-| **Fat**           | 25% of goal calories                        | Minimum for hormonal health           |
-| **Carbs**         | Remainder after protein + fat               | Fills the gap                         |
-
-**Safety caps:** Max 1,000 kcal/day deficit, 500 kcal/day surplus. If caps are hit, the timeline auto-extends with a warning.
-
----
-
-## 📊 Capacity & Cost
-
-| Scale         | DAU     | Vision Calls/Day | Monthly Cost |
-| ------------- | ------- | ---------------- | ------------ |
-| Launch        | 50–200  | 100–400          | **$0**       |
-| Growth        | 200–500 | 400–800          | **$0**       |
-| Scale trigger | 2,500+  | 2,000+           | ~$56/mo      |
-
-Free capacity: 4,200 vision/day, 8,000 whisper/day, 57,600 text LLM/day.
-
----
-
-## 🗓️ Build Plan
-
-| Week | Modules                                            |
-| ---- | -------------------------------------------------- |
-| 1    | UI conversion (Figma → RN) + Supabase setup + Auth |
-| 2    | Onboarding + DB seeding + Manual entry             |
-| 3    | Edge Function + Photo detection flow               |
-| 4    | Voice logging + Label scan + Meal cache            |
-| 5    | Dashboard/History wiring + Profile                 |
-| 6    | Error handling + Testing + App Store prep          |
-
----
-
-## 📁 Project Structure
-
+```bash
+npm run typecheck
+npm test
 ```
-NutriTrack v1/
-├── Documentation/
-│   ├── PRD_v3.md                # Product Requirements Document
-│   ├── TRD_v4.md                # Technical Requirements Document
-│   ├── TDD_v2.md                # Technical Design Document
-│   ├── ARCHITECTURE_v3_3.md     # Architecture Decision Records
-│   ├── IMPLEMENTATION_PLAN.md   # 14-module build guide
-│   ├── AGENTS.md                # AI agents documentation
-│   └── ai_prompts.md            # Vision & voice prompts
-├── Reference/
-│   ├── App.tsx                  # Main navigation & state machine
-│   ├── DashboardView.tsx        # Home screen
-│   ├── HistoryView.tsx          # Meal history
-│   ├── TrendsView.tsx           # Weekly/monthly charts
-│   ├── ProfileView.tsx          # User profile & goals
-│   ├── CameraView.tsx           # Photo capture
-│   ├── ScanningView.tsx         # AI detection progress
-│   ├── MultiItemConfirmView.tsx # Portion adjustment
-│   ├── VoiceRecordView.tsx      # Voice recording
-│   ├── ScanLabelView.tsx        # Label camera view
-│   ├── LabelResultView.tsx      # OCR results
-│   ├── SearchFoodView.tsx       # Food database search
-│   ├── EditEntryView.tsx        # Portion editor
-│   ├── FinalResultsView.tsx     # Confirmation screen
-│   ├── NUTRITION_CALC.md        # Formula reference + examples
-│   ├── auth/                    # Login, SignUp, ForgotPassword
-│   ├── onboarding/              # CombinedOnboardingFlow (4-step)
-│   ├── settings/                # App settings screens
-│   ├── ui/                      # Reusable UI components
-│   └── lib/                     # nutritionCalc.ts
+
+The [Vitest suite](NutriTrackAI/__tests__) covers nutrition calculation and lookup, portion defaults, OCR parsing, date utilities, food visuals, validation, offline queueing and meal-cache logic. Native hardware and live provider integrations need separate device testing.
+
+## Repository structure
+
+```text
+Nutritrack-AI/
+├── NutriTrackAI/
+│   ├── App.tsx           # Mobile app entry and composition
+│   ├── components/       # Screens and user flows
+│   ├── lib/              # Nutrition, auth, offline sync, data access
+│   ├── scripts/          # Data preparation and seeding
+│   └── __tests__/        # Vitest unit tests
+├── supabase/
+│   ├── functions/        # Food detection and account deletion
+│   └── migrations/       # Schema, indexes, RLS and RPCs
+├── docs/                 # Privacy and account deletion pages
+├── Documentation/        # Original product and engineering design docs
 └── README.md
 ```
 
----
+## Design documents & privacy
 
-## 🎯 Success Metrics
+- [Product requirements](Documentation/PRD_v3.md) · [Technical requirements](Documentation/TRD_v4.md) · [Technical design](Documentation/TDD_v2.md)
+- [Architecture decisions](Documentation/ARCHITECTURE_v3_3.md) · [Original implementation plan](Documentation/IMPLEMENTATION_PLAN.md)
+- [Privacy policy](docs/privacy.html) · [Account deletion information](docs/delete-account.html)
 
-| Metric                               | Target |
-| ------------------------------------ | ------ |
-| Activation (log 1 meal in session 1) | ≥60%   |
-| Day-7 retention                      | ≥40%   |
-| Photo detection confirmation rate    | ≥80%   |
-| Voice parse accuracy (Hinglish)      | ≥80%   |
-| Cache hit rate (after 2 weeks)       | ≥35%   |
-| Manual fallback rate                 | <15%   |
-| API success rate                     | ≥95%   |
-| Infrastructure cost at 500 DAU       | **$0** |
+The design documents describe earlier planning decisions; the current source code and this README take precedence for implementation details.
 
----
+> **Disclaimer:** NutriTrack AI is a nutrition and fitness logging tool, not a medical device. Food recognition and nutrient values are estimates that depend on the data source and portion accuracy. It does not provide medical advice.
 
-## 🎯 Target Users
+## Author & license
 
-**Primary:** Gym-goers and fitness-aware Indians (18–35) who find existing apps too slow, too Western, or too English.
+Developed by [Priyanshu Kumar](https://github.com/PriyanshuKr-2027). This project is proprietary.
 
-**Secondary:** Students and working professionals eating a mix of home food, canteen food, and street food.
-
----
-
-## 🚧 Post-V1 Roadmap
-
-- Barcode scanning
-- Offline-first with background sync
-- Micronutrient tracking
-- Meal templates / quick-log favorites
-- Push notifications
-- Regional language support (Tamil, Telugu, Bengali)
-- Premium subscription
-
----
-
-## 📄 Documentation
-
-| Document                                                       | Description                                         |
-| -------------------------------------------------------------- | --------------------------------------------------- |
-| [PRD_v3.md](Documentation/PRD_v3.md)                           | Product Requirements — features, flows, constraints |
-| [TRD_v4.md](Documentation/TRD_v4.md)                           | Technical Requirements — schema, APIs, routing      |
-| [TDD_v2.md](Documentation/TDD_v2.md)                           | Technical Design — screen specs, navigation, cache  |
-| [ARCHITECTURE_v3_3.md](Documentation/ARCHITECTURE_v3_3.md)     | Architecture Decision Records (12 ADRs)             |
-| [IMPLEMENTATION_PLAN.md](Documentation/IMPLEMENTATION_PLAN.md) | Step-by-step 14-module build guide                  |
-| [AGENTS.md](Documentation/AGENTS.md)                           | AI agents configuration & prompts                   |
-| [NUTRITION_CALC.md](Reference/NUTRITION_CALC.md)               | Calculation formulas & worked examples              |
-
----
-
-## 📝 License
-
-This project is private and proprietary.
-
----
-
-<p align="center">
-  <b>Built for India 🇮🇳 • Powered by AI 🤖 • Verified by Database ✅</b>
-</p>
+<div align="center">
+  <b>Built for India 🇮🇳 · Powered by AI · Grounded in nutrition data</b>
+</div>
