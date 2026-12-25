@@ -1,0 +1,14 @@
+// Keep generated CMake/Prefab paths under the Windows Ninja path limit.
+gradle.beforeProject { p ->
+    ['com.android.application', 'com.android.library'].each { plugin ->
+        p.pluginManager.withPlugin(plugin) {
+            p.androidComponents.finalizeDsl { dsl ->
+                if (p.name == 'app' || dsl.externalNativeBuild.cmake.path != null) {
+                    def folder = new File(System.getProperty('java.io.tmpdir'), 'nt-cxx/' + Integer.toHexString(p.projectDir.path.hashCode()))
+                    dsl.externalNativeBuild.cmake.buildStagingDirectory = folder
+                    if (p.name == "app") dsl.defaultConfig.externalNativeBuild.cmake.arguments.add("-DCMAKE_OBJECT_PATH_MAX=240")
+                }
+            }
+        }
+    }
+}

@@ -126,24 +126,22 @@ export function DashboardView({
             { cal: 0, p: 0, c: 0, f: 0, fib: 0 }
           );
 
-          recentMeals = items.map((item) => {
-            const parentMeal = meals.find((m) => m.id === item.meal_id);
-            const dateObj = new Date(parentMeal?.logged_at || Date.now());
-            const timeStr = dateObj.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-            const mealTypeLabel = parentMeal?.meal_type
-              ? parentMeal.meal_type.charAt(0).toUpperCase() + parentMeal.meal_type.slice(1)
-              : "Snack";
-
-            return {
-              id: item.id,
-              mealId: parentMeal?.id,
-              title: item.food_name,
-              sub: mealTypeLabel,
-              time: timeStr,
-              cal: Math.round(item.calories || 0),
-              img: getFoodCategoryUri(item.food_name),
-            };
-          }).reverse();
+          recentMeals = [...meals]
+            .sort((a, b) => Date.parse(b.logged_at) - Date.parse(a.logged_at))
+            .flatMap(meal => {
+              const foods = items.filter(item => item.meal_id === meal.id);
+              if (!foods.length) return [];
+              const type = meal.meal_type || "snack";
+              return [{
+                id: meal.id,
+                mealId: meal.id,
+                title: foods.map(item => item.food_name).join(", "),
+                sub: type.charAt(0).toUpperCase() + type.slice(1),
+                time: new Date(meal.logged_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+                cal: Math.round(foods.reduce((sum, item) => sum + Number(item.calories || 0), 0)),
+                img: getFoodCategoryUri(foods[0].food_name),
+              }];
+            });
         }
       }
 

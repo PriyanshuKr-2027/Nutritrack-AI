@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import Animated, {
-  FadeIn,
   FadeInLeft,
   useSharedValue,
   useAnimatedStyle,
@@ -23,9 +22,7 @@ import { ErrorModal, ErrorModalType } from './ErrorModal';
 interface ScanningViewProps {
   onClose: () => void;
   /** Called with enriched FoodItem[] on success. */
-  onComplete: (foods: FoodItem[], mealType: string) => void;
-  /** Called after 10s timeout — navigate to SearchFood. */
-  onTimeout?: () => void;
+  onComplete: (foods: FoodItem[], review: { missing: FoodItem[]; unresolved: string[] }) => void;
   /** Called when Edge Function returns tier:'manual'. */
   onManualFallback?: (reason: string) => void;
   capturedImage: string;  // required now — passed from CameraView
@@ -57,21 +54,18 @@ const SpinningLoader = ({ color }: { color: string }) => {
 export function ScanningView({
   onClose,
   onComplete,
-  onTimeout,
   onManualFallback,
   capturedImage,
 }: ScanningViewProps) {
   const [currentStep, setCurrentStep] = useState(0);
-  const [timedOut, setTimedOut] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [errorModalType, setErrorModalType] = useState<ErrorModalType | null>(null);
   const insets = useSafeAreaInsets();
   const doneRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
-  const timeoutNavRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const callbacks = useRef({ onComplete, onTimeout });
-  callbacks.current = { onComplete, onTimeout };
+  const callbacks = useRef({ onComplete });
+  callbacks.current = { onComplete };
   const [attempt, setAttempt] = useState(0);
 
   const steps = [
@@ -110,15 +104,20 @@ export function ScanningView({
     if (result.tier === 'manual') {
       doneRef.current = true;
       const msg =
-        result.reason === 'daily_limit_reached'
-          ? 'Daily API limit reached'
+        result.reason === 'photo_limit_reached'
+          ? 'All 5 photo scans used today'
+          : result.reason === 'daily_limit_reached'
+          ? 'Photo scanning is at capacity'
           : result.reason === 'rate_limited'
           ? 'AI service is busy right now'
           : result.reason === 'no_foods_detected'
           ? 'No food detected in photo'
           : result.reason === 'timeout'
           ? 'Taking longer than expected'
-          : 'Detection failed';
+           : result.reason === 'provider_unavailable' ? 'Food recognition is temporarily unavailable.'
+          : result.reason === 'edge_function_error' ? 'The scan service failed. Please retry.'
+          : result.reason === 'base64_conversion_failed' ? 'Cannot read this image. Try another photo.'
+          : result.reason;
       setErrorMsg(msg);
       setErrorModalType('scanning');
       return;
@@ -133,7 +132,10 @@ export function ScanningView({
     );
 
     doneRef.current = true;
-    callbacks.current.onComplete(foodItems, (result as PhotoDetectResult).meal_type || 'snack');
+    callbacks.current.onComplete(foodItems, {
+      missing: (result.missing ?? []).map(buildFoodItemFromDetected),
+      unresolved: result.unresolved ?? [],
+    });
   }, [capturedImage]);
 
   useEffect(() => {
@@ -143,12 +145,12 @@ export function ScanningView({
       if (doneRef.current) return;
       doneRef.current = true;
       abortRef.current?.abort();
-      setTimedOut(true);
-      timeoutNavRef.current = setTimeout(() => callbacks.current.onTimeout?.(), 1500);
-    }, 12000);
+      console.warn('[photo] client_timeout');
+      setErrorMsg('Scan timed out. Retry this photo or choose manual entry.');
+      setErrorModalType('scanning');
+    }, 40000);
     return () => {
       clearTimeout(timer);
-      if (timeoutNavRef.current) clearTimeout(timeoutNavRef.current);
       abortRef.current?.abort();
     };
   }, [runDetection, attempt]);
@@ -199,7 +201,6 @@ export function ScanningView({
         onRetry={() => {
           setErrorModalType(null);
           setErrorMsg(null);
-          setTimedOut(false);
           setAttempt(value => value + 1);
         }}
         onManualEntry={() => {
@@ -260,31 +261,8 @@ export function ScanningView({
 
         {/* Status Message / Step Indicators */}
         <View className="w-full max-w-sm z-20">
-          {/* Timeout Message */}
-          {timedOut && (
-            <Animated.View
-              entering={FadeIn.duration(300)}
-              className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6 items-center"
-            >
-              <Text className="text-zinc-400 mb-3 text-center">Taking longer than expected...</Text>
-              <Text className="text-white font-bold text-center">Switching to manual entry</Text>
-            </Animated.View>
-          )}
-
-          {/* Error / Manual fallback */}
-          {!timedOut && errorMsg && (
-            <Animated.View
-              entering={FadeIn.duration(300)}
-              className="bg-zinc-900 border border-amber-500/30 rounded-2xl p-6 items-center"
-            >
-              <Feather name="alert-circle" size={24} color="#f59e0b" style={{ marginBottom: 8 }} />
-              <Text className="text-zinc-400 text-center">{errorMsg}</Text>
-              <Text className="text-white font-bold text-center mt-2">Switching to manual entry</Text>
-            </Animated.View>
-          )}
-
           {/* Step Indicators */}
-          {!timedOut && !errorMsg && (
+          {!errorMsg && (
             <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6">
               {steps.map((step, index) => {
                 const isComplete = index < currentStep;

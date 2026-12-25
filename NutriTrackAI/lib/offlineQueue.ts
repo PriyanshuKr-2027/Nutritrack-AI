@@ -4,6 +4,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export interface QueuedMealItem {
+  detected?: string;
+  provider?: string;
+  candidate?: Record<string, number>;
   food_name: string;
   food_source: string;
   quantity: number;

@@ -47,6 +47,7 @@ export function useAppNavigation(hasSession: boolean) {
   const [selectedFood, setSelectedFood] = useState<FoodItemData | null>(null);
 
   const [capturedImageUri, setCapturedImageUri] = useState<string | null>(null);
+  const [photoReview, setPhotoReview] = useState<{ missing: FoodItem[]; unresolved: string[] }>();
   const [detectedFoods, setDetectedFoods] = useState<FoodItem[]>([]);
   const [detectedMealType, setDetectedMealType] = useState<MealType>('snack');
   const [finalResultData, setFinalResultData] = useState<FinalResultData | null>(null);
@@ -56,6 +57,7 @@ export function useAppNavigation(hasSession: boolean) {
 
   const resetToDashboard = useCallback(() => {
     setCapturedImageUri(null);
+    setPhotoReview(undefined);
     setDetectedFoods([]);
     setDetectedMealType('snack');
     setFinalResultData(null);
@@ -200,6 +202,7 @@ export function useAppNavigation(hasSession: boolean) {
     setSelectedFood,
     capturedImageUri,
     setCapturedImageUri,
+    photoReview, setPhotoReview,
     detectedFoods,
     setDetectedFoods,
     detectedMealType,

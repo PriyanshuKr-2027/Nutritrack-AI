@@ -7,6 +7,11 @@ import { getFoodCategoryUri } from './foodVisuals';
 // ─── DetectedFoodItem ─────────────────────────────────────────────────────────
 
 export interface DetectedFoodItem {
+  detected?: string;
+  provider?: string;
+  estimate?: string;
+  uncertain?: boolean;
+  suggestions?: DetectedFoodItem[];
   name: string;
   portion: string;               // e.g. "1 katori (150g)" or "2 rotis (90g)"
   quantity?: number;             // explicit count returned by voice/vision
@@ -167,6 +172,11 @@ export function parsePortionHint(
 // ─── FoodItem ─────────────────────────────────────────────────────────────────
 
 export interface FoodItem {
+  detected?: string;
+  provider?: string;
+  estimate?: string;
+  uncertain?: boolean;
+  suggestions?: DetectedFoodItem[];
   id: string;
   name: string;
   image: string;
@@ -252,6 +262,11 @@ export function buildFoodItemFromDetected(
   return {
     id: createUniqueFoodId('detected'),
     name: detected.name,
+    detected: detected.detected,
+    provider: detected.provider,
+    estimate: detected.estimate,
+    uncertain: detected.uncertain,
+    suggestions: detected.suggestions,
     image: getFoodImage(detected.name),
     quantity: parsed.quantity,
     calories: totalCalories,
@@ -324,4 +339,20 @@ export async function lookupNutrition(names: string[]): Promise<FoodItem[]> {
   }
 
   return results;
+}
+
+export function replaceDetection(item: FoodItem, option: DetectedFoodItem): FoodItem {
+  const next = buildFoodItemFromDetected({ ...option, quantity: item.quantity, portion: "" });
+  const updated = item.enteredGrams == null ? { ...next, unit: next.quantity + ' ' + (next.servingUnit === 'g' ? 'serving' : next.servingUnit) } : withGramPortion(next, item.enteredGrams);
+  return {
+    ...updated,
+    detected: item.detected, provider: item.provider, uncertain: false,
+    suggestions: [{
+      name: item.name, quantity: item.quantity, portion: "", source: item.food_source === "custom" ? "ai_generated" : item.food_source,
+      serving_weight_g: item.defaultWeight, serving_unit: item.servingUnit,
+      calories_per_100g: item.calories_per_100g, protein_per_100g: item.protein_per_100g,
+      carbs_per_100g: item.carbs_per_100g, fat_per_100g: item.fat_per_100g,
+      fiber_per_100g: item.fiber_per_100g, confidence: 1, estimate: item.estimate,
+    }, ...(item.suggestions ?? []).filter(x => x.name !== option.name)],
+  };
 }

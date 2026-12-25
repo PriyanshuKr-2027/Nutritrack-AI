@@ -122,6 +122,8 @@ export function parseNutritionLabel(
   boxes?: OcrLineBox[],
 ): Partial<LabelData> {
   const sourceText = boxes && boxes.length > 0 ? reconstructRowsFromBoxes(boxes) : rawText || '';
+  const pack = parsePack(rawText, sourceText);
+  if (pack) return pack;
   const lines = sourceText
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -262,4 +264,81 @@ export function parseNutritionLabel(
   }
 
   return parsed;
+}
+
+// Indian packs often print per-100g, per-serve and %RDA side by side.
+// Resolve the basis before the free-text parser can combine different columns.
+function parsePack(raw: string, rows: string): Partial<LabelData> | undefined {
+  const text = (rows + '\n' + raw).replace(/,/g, '.');
+  const hundred = /(?:per\s*|^\s*)100\s*(g|ml)\b/im.exec(text);
+  if (!hundred) return;
+  const unit = hundred[1].toLowerCase();
+  const serving = text.match(/(?:serving\s*size|per\s*serv(?:ing|e))[\s:=(\-]{0,8}(\d+(?:\.\d+)?)\s*(g|ml)\b/i)
+    ?? text.match(/(?:per\s*serve|serving\s*size)[\s\S]{0,60}?\b(\d+(?:\.\d+)?)\s*(g|ml)\s*\)/i);
+  const amount = serving && serving[2].toLowerCase() === unit ? Number(serving[1]) : 0;
+  const both = /per\s*serv(?:e|ing)/i.test(text);
+  const reverse = /per\s*serv(?:e|ing)/i.exec(text);
+  const serveFirst = reverse && reverse.index < hundred.index && !text.slice(reverse.index, hundred.index).includes("\n");
+  const ratio = amount / 100;
+  const keys = ['calories','protein','carbs','fat','sugar','sodium'] as const;
+  type Key = typeof keys[number];
+  const base: Partial<Record<Key, number>> = {};
+  const portions: Partial<Record<Key, number>> = {};
+  const lines = text.split(/\r?\n/).map(l => l.trim());
+  const numeric = (line: string) => [...line.matchAll(/\d+(?:\.\d+)?/g)]
+    .filter(m => !/^\s*%/.test(line.slice(m.index! + m[0].length))).map(m => Number(m[0]));
+  for (const line of lines) {
+    const label = line.match(/^(energy(?:\s+value)?|calories?|proteins?|(?:total\s+)?(?:carbohydrates?|carbs?|fat|sugars?)|sodium)\s*(?:\([^)]*\))?/i);
+    if (!label || /\bkJ\b/i.test(line)) continue;
+    const field = LABEL_KEYS.find(k => k.pattern.test(label[1]))?.field as Key | undefined;
+    if (!field || base[field] != null) continue;
+    const nums = numeric(line.slice(label[0].length));
+    if (!nums.length) continue;
+    if (both && serveFirst && nums.length < 2) continue;
+    const value = nums[serveFirst ? 1 : 0];
+    if (value > (field === 'calories' ? 950 : field === 'sodium' ? 100000 : 100)) continue;
+    base[field] = value;
+    if (both && nums.length >= 2) {
+      const printed = nums[serveFirst ? 0 : 1];
+      if (!ratio || Math.abs(printed - value * ratio) <= Math.max(0.11, value * ratio * 0.015))
+        portions[field] = printed;
+    }
+  }
+  let inferred = false;
+  // Split ML Kit blocks can lose both the decimal and row positions.
+  // Require energy AND carbohydrate agreement before using the adjacent protein cell.
+  if (both && ratio && base.carbs != null && /energy[\s\S]*protein[\s\S]*carbohydrate/i.test(raw)) {
+    const blocks = raw.split(/\r?\n/).map(l => l.trim().replace(',', '.'));
+    const start = blocks.findIndex(l => /energy/i.test(l));
+    const before = blocks.slice(start + 1).findIndex(l => /per\s*serve/i.test(l));
+    const energy = Number(blocks.slice(start + 1, before >= 0 ? start + 1 + before : undefined)
+      .find(l => /^\d{2,3}(?:\.\d+)?$/.test(l)));
+    const kcal = base.calories ?? energy;
+    const i = blocks.findIndex((l, j) => j > start && kcal > 0 && kcal <= 950 &&
+      [Number(l), Number(l)/10].some(v => Math.abs(v - kcal * ratio) < 0.11) &&
+      Math.abs(Number(blocks[j+2]) - base.carbs! * ratio) < 0.11);
+    if (i >= 0 && before >= 0) {
+      base.calories = kcal;
+      const p = Number(blocks[i+1]);
+      if (p >= 0 && p <= amount && p / ratio + base.carbs <= 100) {
+        portions.protein = p;
+        delete base.protein;
+      }
+      inferred = true;
+    }
+  }
+  if (base.calories == null && !both) return;
+  if (!amount && !both && Object.keys(base).length < 2) return;
+  const useServe = !!amount || keys.some(k => portions[k] != null);
+  const out: Partial<LabelData> = {
+    rawOcrText: raw, servingSize: amount ? amount + ' ' + unit : useServe ? '1 serving' : '100 ' + unit,
+    per100Calories: base.calories?.toString(), reviewLabel: inferred || !amount,
+  };
+  for (const k of keys) {
+    const v = base[k];
+    const n = useServe ? portions[k] ?? (ratio && v != null ? v * ratio : undefined) : v;
+    out[k] = n == null ? '' : String(Math.round(n * 100) / 100);
+  }
+  if (!out.protein || !out.fat || !out.carbs || !out.calories) out.reviewLabel = true;
+  return out;
 }

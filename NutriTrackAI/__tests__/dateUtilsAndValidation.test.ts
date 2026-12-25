@@ -7,6 +7,8 @@ import {
   computeStreakMetrics,
   computeDayStreaks,
   localDay,
+  localMealType,
+  localMealLabel,
 } from '../lib/dateUtils';
 import { queryKeys } from '../lib/queryKeys';
 import { isValidBarcode } from '../lib/barcodeScanner';
@@ -74,5 +76,20 @@ describe('dateUtils & validation', () => {
     expect(validateHeightCm(50).valid).toBe(false);
     expect(validateGoalInput('lose', 70, 80, 10).valid).toBe(false);
     expect(validateGoalInput('lose', 70, 65, 10).valid).toBe(true);
+  });
+});
+
+describe('local meal suggestions', () => {
+  it('uses the device clock at every boundary including midnight', () => {
+    for (const [hour, expected] of [
+      [0,'snack'], [4,'snack'], [5,'breakfast'], [10,'breakfast'], [11,'lunch'],
+      [15,'lunch'], [16,'snack'], [18,'snack'], [19,'dinner'], [22,'dinner'], [23,'snack'],
+    ] as const) {
+      for (const minute of [0, 59]) {
+        const now = new Date(2026, 11, 25, hour, minute);
+        expect(localMealType(now)).toBe(expected);
+        expect(localMealLabel(now)).toBe(expected[0].toUpperCase() + expected.slice(1));
+      }
+    }
   });
 });

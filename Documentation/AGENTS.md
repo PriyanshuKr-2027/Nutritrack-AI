@@ -30,11 +30,23 @@ NutriTrack AI uses **4 specialized AI agents** across 4 input modes. Each agent 
 
 **Purpose:** Identify ALL food items in a photo and return structured food names with portion estimates.
 
-**Models Used (Round-Robin):**
+**Photo provider configuration**
 
-1. Groq Llama 4 Scout (17B) — Accounts 1-4
-2. OpenRouter Qwen3-VL (free tier)
+The Edge Function uses the ordered adapters in [vision.ts](../supabase/functions/food-detect/vision.ts).
+[router.ts](../supabase/functions/food-detect/router.ts) handles timeouts, cancellation, attempt reservations and failover.
+New APIs can implement AiProvider and return the same detection shape. Voice and nutrition still use their existing Groq paths.
 
+| Priority | Default model | Server secrets | Attempts per UTC day |
+| --- | --- | --- | --- |
+| cloudflare | @cf/meta/llama-3.2-11b-vision-instruct | CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN | 454 |
+| groq | qwen/qwen3.8-27b | GROQ_API_KEY or first configured GROQ_KEY_1 through GROQ_KEY_4 | 70 |
+| openrouter | openrouter/free | OPENROUTER_KEY | 50 |
+
+Set VISION_PROVIDER_ORDER to a comma-separated list of IDs. Override models and budgets with the uppercase ID plus _VISION_MODEL or _VISION_BUDGET. Set a budget to 0 to disable that adapter. Missing credentials skip the adapter. Keep secrets in Supabase.
+
+Before enabling Cloudflare, the account owner must complete [Meta license acceptance](https://developers.cloudflare.com/workers-ai/models/llama-3.2-11b-vision-instruct/). Apply 20261225030000_vision_quotas.sql before deploying food-detect. Verify a successful photo and manual fallback with a test account. Run mock tests from the repo root with Node 22 using node --experimental-strip-types --test supabase/tests/vision.test.mjs.
+
+Five successful photo results per user reset at midnight UTC. Failed attempts consume provider budget only. The 20% margin is for planning and leaves 91 full daily users with all three providers. Actual throughput depends on available models, token costs, latency and provider quotas.
 **Invoked By:** Photo flow (CameraView → ScanningView)
 
 **Input:**

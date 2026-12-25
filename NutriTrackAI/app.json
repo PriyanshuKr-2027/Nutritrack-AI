@@ -15,7 +15,7 @@
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSCameraUsageDescription": "NutriTrack AI uses your camera to photograph meals and scan barcodes or nutrition labels.",
+        "NSCameraUsageDescription": "NutriTrack AI uses your camera to photograph meals and scan nutrition labels.",
         "NSMicrophoneUsageDescription": "NutriTrack AI uses your microphone for voice meal logging (supports Hinglish).",
         "NSPhotoLibraryUsageDescription": "NutriTrack AI accesses your photo library so you can select meal photos for calorie tracking."
       }
@@ -52,7 +52,7 @@
           "cameraPermission": "Allow NutriTrack AI to access your camera to identify foods and scan labels.",
           "microphonePermission": "Allow NutriTrack AI to access your microphone.",
           "recordAudioAndroid": false,
-          "barcodeScannerEnabled": true
+          "barcodeScannerEnabled": false
         }
       ],
       [
@@ -61,6 +61,7 @@
           "photosPermission": "Allow NutriTrack AI to access your photos to log meals from your gallery."
         }
       ],
+      "./scripts/withBundledOcr.js",
       "expo-notifications"
     ]
   }

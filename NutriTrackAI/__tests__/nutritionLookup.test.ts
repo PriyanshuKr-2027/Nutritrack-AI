@@ -7,7 +7,7 @@ vi.mock('../lib/supabase', () => ({
 }));
 
 import {
-  getPortionDefault,
+  replaceDetection, withGramPortion, getPortionDefault,
   buildFoodItemFromDetected,
 } from '../lib/nutritionLookup';
 
@@ -60,4 +60,19 @@ describe('nutritionLookup', () => {
     expect(item.calories).toBe(254);
     expect(item.image.startsWith('category://')).toBe(true);
   });
+});
+
+it('dish correction recomputes nutrition and preserves the original signal and explicit grams', () => {
+  const row = {name:'Rice', detected:'Rice', provider:'cloudflare', portion:'2 servings (400g)',
+    quantity:2, calories_per_100g:130, protein_per_100g:3, carbs_per_100g:25, fat_per_100g:1,
+    confidence:0.9, source:'ifct' as const, serving_weight_g:200, serving_unit:'serving'};
+  const item = buildFoodItemFromDetected(row);
+  const option = {...row, name:'Pulao', serving_weight_g:150, calories_per_100g:160};
+  const swapped = replaceDetection(item, option);
+  expect(swapped.calories).toBe(480);
+  expect(swapped.detected).toBe('Rice');
+  expect(swapped.suggestions?.[0].name).toBe('Rice');
+  const manual = replaceDetection(withGramPortion(item, 125),option);
+  expect(manual.enteredGrams).toBe(125);
+  expect(manual.calories).toBe(200);
 });

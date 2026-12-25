@@ -1,3 +1,4 @@
+import { localMealLabel } from '../lib/dateUtils';
 import { useLocalDay } from "../lib/useLocalDay";
 import React, { useMemo, useState } from "react";
 import {
@@ -210,7 +211,7 @@ export function SearchFoodView({
               fiber: String(row.fiber_per_100g ?? 0),
               sugar: "0",
               servingSize: servWeight,
-              mealType: "Snack",
+              mealType: localMealLabel(),
               unit: servUnit,
               portionType: row.source === "custom" && servUnit === "serving"
                 ? ("size" as const)
@@ -291,7 +292,7 @@ export function SearchFoodView({
           fiber: String(fav.fiber_per_100g ?? 0),
           sugar: "0",
           servingSize: fav.food_source === "custom" && fav.serving_unit === "serving" ? "250" : String(fav.serving_weight_g || 100),
-          mealType: "Snack",
+          mealType: localMealLabel(),
           unit: fav.serving_unit || "g",
           portionType: fav.food_source === "custom" && fav.serving_unit === "serving"
             ? "size" : fav.serving_unit && fav.serving_unit !== "g" ? "quantity" : "weight",

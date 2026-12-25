@@ -72,3 +72,15 @@ Sugars
     expect(r2.fat).toBe('12');
   });
 });
+
+it('uses serving quantities and skips RDA percentages', () => {
+  const p = parseNutritionLabel('Per 100g  Per Serve (20 g)  % RDA\nEnergy (kcal) 498 99.6 5%\nProtein (g) 8.8 1.8 4%\nTotal Fat (g) 23.2 4.6 7%\nCarbohydrate (g) 63.5 12.7');
+  expect(p).toMatchObject({servingSize:'20 g', calories:'99.6', protein:'1.8', fat:'4.6', carbs:'12.7',per100Calories:'498'});
+});
+it('recovers split headers and decimal loss but flags unreadable fat', () => {
+  const p = parseNutritionLabel('Total Fat (9)\nSaturated Fat (g)\nT(Per\n100 g)\nEnergy Value (kcal)\nProtein (a)\nCarbohydrate (g)63.5\nTotal Sugars (a)\nAdded Sugars (g)\nTrans Fat (g)\nCholesterol (mg)\nSodium (mg)\n498\n88\n6.0\nNETOt\n1.8\n(Per Per Serve\n23.2\nServe, % Cortriosion\n20 g)|to RDA\n996\n1.8\n12.7\n1.2\n04\n46');
+  expect(p).toMatchObject({servingSize:'20 g', calories:'99.6', protein:'1.8', carbs:'12.7', reviewLabel:true, fat:''});
+});
+it('scales single basis rows only once', () => {
+  expect(parseNutritionLabel('Serving size 25 g\nPer 100 g\nCalories 400\nProtein 20g\nFat 8g')).toMatchObject({calories:'100',protein:'5',fat:'2'});
+});

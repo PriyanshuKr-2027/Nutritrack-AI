@@ -1,3 +1,4 @@
+import { localMealType } from './lib/dateUtils';
 import { PasswordRecovery, usePasswordRecovery } from './components/PasswordRecovery';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Platform, View, Text, ActivityIndicator, StatusBar } from 'react-native';
@@ -55,7 +56,7 @@ import type { LabelData, MealType } from './lib/types';
 import { hasAcceptedDisclaimer, setDisclaimerAccepted } from './lib/compliance';
 
 const LEGACY_ONBOARDING_KEY = 'onboarding_complete';
-const getOnboardingKey = (userId: string) => `onboarding_complete:${userId}`;
+const getOnboardingKey = (userId: string) => `onboarding_complete_v2:${userId}`;
 
 function parseServingWeightGrams(servingSize?: string): number {
   if (!servingSize) return 100;
@@ -172,7 +173,7 @@ function AppShell() {
 
       const { data, error } = await supabase
         .from('profiles')
-        .select('calorie_goal')
+        .select('onboarding_completed')
         .eq('id', user.id)
         .maybeSingle();
 
@@ -181,7 +182,7 @@ function AppShell() {
         console.warn('[App] Could not fetch profile onboarding status:', error.message);
       }
 
-      const done = data?.calorie_goal != null;
+      const done = data?.onboarding_completed === true;
       if (done) {
         await AsyncStorage.setItem(onboardingKey, 'true');
         syncMealPatterns(user.id).catch(() => {});
@@ -204,6 +205,7 @@ function AppShell() {
         {
           id: user.id,
           name: rawStats.name || null,
+          onboarding_completed: true,
           calorie_goal: plan.goalCalories,
           protein_goal_g: plan.protein,
           carbs_goal_g: plan.carbs,
@@ -307,6 +309,13 @@ function AppShell() {
       const payload: QueuedMealItem[] = confirmedItems.map((item) => {
         const sw = consumedGrams(item);
         return {
+          detected: item.detected,
+          provider: item.provider,
+          candidate: item.estimate === 'AI estimate' || item.food_source === 'openfoodfacts' ? {
+            calories_per_100g: item.calories_per_100g, protein_per_100g: item.protein_per_100g,
+            carbs_per_100g: item.carbs_per_100g, fat_per_100g: item.fat_per_100g,
+            fiber_per_100g: item.fiber_per_100g ?? 0,
+          } : undefined,
           food_name: item.name,
           food_source: item.food_source ?? 'ai_generated',
           quantity: item.quantity,
@@ -633,7 +642,7 @@ function AppShell() {
                 const replacement = foodItemDataToFoodItem(data[0]);
                 const targetId = nav.replaceTargetId;
                 nav.setDetectedFoods((prev) =>
-                  prev.map((item) => (item.id === targetId ? replacement : item)),
+                  prev.map((item) => (item.id === targetId ? { ...replacement, detected: item.detected, provider: item.provider } : item)),
                 );
                 nav.setReplaceTargetId(null);
                 nav.setCurrentCacheMatch(null);
@@ -652,7 +661,7 @@ function AppShell() {
 
               if (data.length > 1) {
                 nav.setDetectedFoods(data.map(foodItemDataToFoodItem));
-                nav.setDetectedMealType('snack');
+                nav.setDetectedMealType(localMealType());
                 nav.setCurrentCacheMatch(null);
                 nav.setCurrentFlow('manual');
                 nav.setCurrentView('multiConfirm');
@@ -675,7 +684,7 @@ function AppShell() {
               if (nav.replaceTargetId) {
                 const targetId = nav.replaceTargetId;
                 nav.setDetectedFoods((prev) =>
-                  prev.map((item) => (item.id === targetId ? converted : item)),
+                  prev.map((item) => (item.id === targetId ? { ...converted, detected: item.detected, provider: item.provider } : item)),
                 );
                 nav.setReplaceTargetId(null);
                 nav.setCurrentView('multiConfirm');
@@ -726,18 +735,14 @@ function AppShell() {
               nav.setCapturedImageUri(null);
               nav.setCurrentView('dashboard');
             }}
-            onComplete={async (foods, mealType) => {
+            onComplete={async (foods, review) => {
+              nav.setPhotoReview(review);
               nav.setDetectedFoods(foods);
-              nav.setDetectedMealType((mealType?.toLowerCase() as MealType) || 'snack');
+              nav.setDetectedMealType(localMealType());
               nav.setCurrentFlow('camera');
               const match = user ? await checkMealCache(user.id, foods) : null;
               nav.setCurrentCacheMatch(match);
               nav.setCurrentView('multiConfirm');
-            }}
-            onTimeout={() => {
-              nav.setCapturedImageUri(null);
-              nav.setCurrentFlow('manual');
-              nav.setCurrentView('search');
             }}
             onManualFallback={() => {
               nav.setCapturedImageUri(null);
@@ -749,6 +754,7 @@ function AppShell() {
 
         {nav.currentView === 'multiConfirm' && (
           <MultiItemConfirmView
+            review={nav.currentFlow === 'camera' ? nav.photoReview : undefined}
             mealType={nav.detectedMealType}
             onMealTypeChange={nav.setDetectedMealType}
             items={nav.detectedFoods}
@@ -791,9 +797,9 @@ function AppShell() {
               nav.setCurrentFlow('manual');
               nav.setCurrentView('search');
             }}
-            onComplete={async (foods, mealType) => {
+            onComplete={async (foods) => {
               nav.setDetectedFoods(foods);
-              nav.setDetectedMealType((mealType?.toLowerCase() as MealType) || 'snack');
+              nav.setDetectedMealType(localMealType());
               nav.setCurrentFlow('voice');
               const match = user ? await checkMealCache(user.id, foods) : null;
               nav.setCurrentCacheMatch(match);

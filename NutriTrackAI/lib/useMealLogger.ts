@@ -34,6 +34,17 @@ export async function executeMealPersist(entry: QueuedMealEntry): Promise<void> 
   });
 
   if (error) throw error;
+  if (entry.detectionSource === 'photo' && entry.items.some(i => i.detected)) {
+    // The meal is already committed. Optional feedback must not block offline sync.
+    try {
+      const { error: feedbackError } = await supabase.rpc('record_photo_choices', {
+        p_mutation_id: entry.clientMutationId, p_items: entry.items as any,
+      });
+      if (feedbackError) console.warn('Photo feedback unavailable', feedbackError.code);
+    } catch {
+      console.warn('Photo feedback unavailable');
+    }
+  }
 }
 
 export function useMealLogger(

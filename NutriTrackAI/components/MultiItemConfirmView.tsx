@@ -13,7 +13,7 @@ import { ImageWithFallback } from './ImageWithFallback';
 import { StateView } from './StateView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TABULAR_NUMS, hapticSelection, hapticLight } from '../lib/motion';
-import { consumedGrams, parseGramInput, withGramPortion, type FoodItem } from '../lib/nutritionLookup';
+import { replaceDetection, consumedGrams, parseGramInput, withGramPortion, type FoodItem } from '../lib/nutritionLookup';
 import type { CachedMealPattern } from '../lib/mealCache';
 
 import type { MealType } from '../lib/types';
@@ -21,6 +21,7 @@ import type { MealType } from '../lib/types';
 export type { FoodItem };
 
 interface MultiItemConfirmViewProps {
+  review?: { missing: FoodItem[]; unresolved: string[] };
   onBack: () => void;
   onConfirm: (items: FoodItem[]) => void | Promise<void>;
   mealType: MealType;
@@ -37,6 +38,7 @@ interface MultiItemConfirmViewProps {
 type InputMode = 'serving' | 'grams';
 
 export function MultiItemConfirmView({
+  review,
   onBack,
   onConfirm,
   items,
@@ -138,10 +140,29 @@ export function MultiItemConfirmView({
     items.reduce((sum, i) => sum + (consumedGrams(i) / 100) * (i.fiber_per_100g || 0), 0),
   );
 
+  const mealPicker = (
+    <View className="w-full">
+      <Text className="text-sm font-semibold text-zinc-300">Meal type</Text>
+      <View className="flex-row gap-1 mt-2 mb-4">
+        {(['breakfast', 'lunch', 'dinner', 'snack'] as const).map(type => (
+          <Pressable
+            key={type}
+            accessibilityRole="button"
+            accessibilityState={{ selected: type === mealType }}
+            onPress={() => onMealTypeChange(type)}
+            className={`flex-1 rounded-full py-3 items-center ${type === mealType ? 'bg-green-500' : 'bg-zinc-800'}`}
+          >
+            <Text className={`capitalize text-xs font-semibold ${type === mealType ? 'text-black' : 'text-white'}`}>{type}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+
   if (cacheMatch) {
     const cachedCalories = cacheMatch.items.reduce((sum, item) => sum + item.calories, 0);
     return (
-      <View className="flex-1 bg-black w-full justify-center items-center px-6">
+      <ScrollView className="flex-1 bg-black" contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 16 }}>
         <Animated.View
           entering={FadeIn.duration(300)}
           className="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 w-full items-center"
@@ -151,7 +172,7 @@ export function MultiItemConfirmView({
           </View>
 
           <Text className="text-xl font-bold text-white mb-2 text-center">
-            Looks like your usual {cacheMatch.mealType || 'meal'}!
+            Looks like your usual meal!
           </Text>
 
           <View className="bg-zinc-950 w-full rounded-2xl p-4 my-4">
@@ -170,6 +191,7 @@ export function MultiItemConfirmView({
             </View>
           </View>
 
+          {mealPicker}
           <Pressable
             disabled={saving}
             onPress={() => submit(cacheMatch.items)}
@@ -183,7 +205,7 @@ export function MultiItemConfirmView({
             <Text className="text-zinc-400 font-medium">Not quite →</Text>
           </Pressable>
         </Animated.View>
-      </View>
+      </ScrollView>
     );
   }
 
@@ -227,19 +249,7 @@ export function MultiItemConfirmView({
           </View>
         )}
 
-        <View className="flex-row gap-2 my-4">
-          {(['breakfast', 'lunch', 'dinner', 'snack'] as const).map(type => (
-            <Pressable
-              key={type}
-              accessibilityRole="button"
-              accessibilityState={{ selected: type === mealType }}
-              onPress={() => onMealTypeChange(type)}
-              className={`flex-1 rounded-full py-3 items-center ${type === mealType ? 'bg-green-500' : 'bg-zinc-800'}`}
-            >
-              <Text className={`capitalize text-xs font-semibold ${type === mealType ? 'text-black' : 'text-white'}`}>{type}</Text>
-            </Pressable>
-          ))}
-        </View>
+        {mealPicker}
         {/* Total Meal Summary Card */}
         <View className="bg-green-500/10 border border-green-500/30 rounded-3xl p-6 mb-6 mt-4">
           <View className="flex-row items-center justify-between">
@@ -276,6 +286,25 @@ export function MultiItemConfirmView({
             Dishes on your plate
           </Text>
 
+          {review && (review.missing.length > 0 || review.unresolved.length > 0) && (
+            <View className="mb-4">
+              <Text className="text-zinc-300 text-sm mb-2">Anything missing? Tap to add</Text>
+              <View className="flex-row flex-wrap gap-2">
+                {review.missing.filter(d => !items.some(i => i.name === d.name)).map(d => (
+                  <Pressable accessibilityRole="button" key={d.name} disabled={saving}
+                    onPress={() => setItems(prev => prev.some(i => i.name === d.name) ? prev : [...prev, d])}
+                    className="rounded-full border border-green-700 px-3 py-3">
+                    <Text className="text-green-300">+ {d.name}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              {review.unresolved.length > 0 && (
+                <Pressable onPress={onAddItem} className="py-3" accessibilityRole="button">
+                  <Text className="text-amber-300">Search for uncounted items · {review.unresolved.join(', ')}</Text>
+                </Pressable>
+              )}
+            </View>
+          )}
           {items.length === 0 && (
             <StateView
               card
@@ -351,6 +380,29 @@ export function MultiItemConfirmView({
                   </View>
                 </View>
 
+                {item.uncertain && !item.suggestions?.length && (
+                  <Text className="text-amber-300 mb-2">Check this dish before saving</Text>
+                )}
+                {item.estimate && <Text className="text-amber-300 mb-2">{item.estimate} · Check nutrition</Text>}
+                {!!item.suggestions?.length && (
+                  <View className="mb-4">
+                    <Text className="text-zinc-400 text-xs mb-2">{item.uncertain ? 'Check this dish' : 'Swap dish'}</Text>
+                    <View className="flex-row flex-wrap gap-2">
+                      {item.suggestions.map(option => (
+                        <Pressable key={option.name} accessibilityRole="button"
+                          accessibilityLabel={`Replace ${item.name} with ${option.name}`}
+                          disabled={saving || invalidGrams}
+                          onPress={() => {
+                            hapticSelection();
+                            setItems(prev => prev.map(i => i.id === item.id ? replaceDetection(i, option) : i));
+                          }}
+                          className="rounded-full bg-zinc-800 px-3 py-3">
+                          <Text className="text-green-300 text-sm">{option.name}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+                )}
                 {/* Unit Toggle Pill + Inline Stepper & Calories */}
                 <View className="flex-row items-center justify-between gap-2">
                   <View className="flex-row bg-zinc-950 rounded-full p-1 border border-zinc-800">

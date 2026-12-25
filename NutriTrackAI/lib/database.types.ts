@@ -375,6 +375,7 @@ export type Database = {
           activity_level: string | null
           age: number | null
           bmr: number | null
+          onboarding_completed: boolean
           calorie_goal: number | null
           carbs_goal_g: number | null
           created_at: string | null
@@ -394,6 +395,7 @@ export type Database = {
           activity_level?: string | null
           age?: number | null
           bmr?: number | null
+          onboarding_completed?: boolean
           calorie_goal?: number | null
           carbs_goal_g?: number | null
           created_at?: string | null
@@ -413,6 +415,7 @@ export type Database = {
           activity_level?: string | null
           age?: number | null
           bmr?: number | null
+          onboarding_completed?: boolean
           calorie_goal?: number | null
           carbs_goal_g?: number | null
           created_at?: string | null
@@ -562,6 +565,10 @@ export type Database = {
           p_before_id: string | null
         }
         Returns: { id: string; logged_at: string; meal_type: string; total_calories: number; meal_items: Json }[]
+      }
+      record_photo_choices: {
+        Args: { p_mutation_id: string; p_items: Json }
+        Returns: undefined
       }
       log_meal_once: {
         Args: Database["public"]["Functions"]["log_meal_with_items"]["Args"] & {

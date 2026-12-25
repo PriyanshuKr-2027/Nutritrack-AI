@@ -1,3 +1,4 @@
+import { Alert as LabelAlert } from 'react-native';
 import React, { useState } from "react";
 import {
   View,
@@ -39,7 +40,7 @@ export function LabelResultView({
   const [servings, setServings] = useState(1);
   const [isSaving, setIsSaving] = useState(false);
   const [showDetailsEditor, setShowDetailsEditor] = useState(
-    !(parseFloat(initialData.calories) > 0),
+    !!initialData.reviewLabel || !(parseFloat(initialData.calories) > 0),
   );
   const [editedData, setEditedData] = useState<LabelData>({
     ...initialData,
@@ -57,6 +58,12 @@ export function LabelResultView({
 
   const handleSubmit = async () => {
     if (isSaving) return;
+    if (editedData.reviewLabel && [editedData.calories, editedData.protein, editedData.carbs, editedData.fat]
+      .some(v => !v.trim() || !Number.isFinite(Number(v)) || Number(v) < 0)) {
+      LabelAlert.alert("Check nutrition", "Enter calories, protein, carbs and fat per serving. Use 0 only when the label says zero.");
+      setShowDetailsEditor(true);
+      return;
+    }
     setIsSaving(true);
     try {
       await onConfirm(editedData, servings);
@@ -119,6 +126,12 @@ export function LabelResultView({
           </View>
         )}
 
+        {initialData.per100Calories && (
+          <Text className="text-zinc-300 mb-2">Label reference · {initialData.per100Calories} kcal per 100 {initialData.servingSize.includes("ml") ? "ml" : "g"}</Text>
+        )}
+        {initialData.reviewLabel && (
+          <Text className="text-amber-300 mb-3">Check serving size and macros against the pack. Fill missing values below before saving.</Text>
+        )}
         {/* Combined Live Nutrition Summary + Servings Counter */}
         <View className="bg-zinc-900 border border-zinc-800 rounded-3xl p-5 mb-4 mt-4">
           <View className="flex-row items-start justify-between mb-4">
@@ -127,7 +140,7 @@ export function LabelResultView({
                 {editedData.productName?.trim() || "Packaged Food"}
               </Text>
               <Text className="text-xs text-zinc-400 mt-0.5">
-                {editedData.servingSize || "1 serving"}
+                {editedData.servingSize || "1 serving"} per serving
               </Text>
             </View>
             <View className="items-end">

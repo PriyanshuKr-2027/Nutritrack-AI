@@ -29,13 +29,13 @@
 
     <h2>2. Camera, Photos, Microphone &amp; AI Processing</h2>
     <ul>
-      <li><strong>Meal photos:</strong> Photos taken or uploaded for meal recognition are resized on-device and sent over HTTPS to our Supabase Edge Function (<code>food-detect</code>), which forwards the image to vision models (Groq / OpenRouter) solely to identify food items. Photos are not stored permanently on our servers or sold.</li>
+      <li><strong>Meal photos:</strong> Photos taken or uploaded for meal recognition are resized on-device and sent over HTTPS to our Supabase Edge Function (<code>food-detect</code>), which forwards the image to vision models (Cloudflare / Groq / OpenRouter and its selected model providers) solely to identify food items. An additional provider may check uncertain scans. Photos are not stored permanently on our servers or sold. When you save a photo meal, we store the detected and chosen food names and provider to personalize suggestions. New nutrition estimates may be reviewed for reuse in the food catalog. Your personal correction history is not shared with other users.</li>
       <li><strong>Nutrition labels &amp; barcodes:</strong> Packaged label scans run on-device OCR (`rn-mlkit-ocr`) and read public barcode nutrition data from Open Food Facts.</li>
       <li><strong>Voice logging:</strong> Short audio clips (up to 15 seconds) are transcribed via HTTPS through <code>food-detect</code> to extract meal items and discarded immediately after transcription.</li>
     </ul>
 
     <h2>3. Data Sharing</h2>
-    <p>We do not sell your personal information or show third-party advertising. Infrastructure providers (Supabase for authentication/database, Groq and OpenRouter for meal detection, and Open Food Facts for public product barcodes) process requests only to deliver app functionality.</p>
+    <p>We do not sell your personal information or show third-party advertising. Infrastructure providers (Supabase for authentication/database, Cloudflare, Groq and OpenRouter for meal detection, and Open Food Facts for public product barcodes) process requests only to deliver app functionality.</p>
 
     <h2>4. Data Export &amp; Account Deletion</h2>
     <ul>

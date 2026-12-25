@@ -1,3 +1,4 @@
+import { localMealLabel } from '../lib/dateUtils';
 import React, { useState } from "react";
 import {
   View,
@@ -112,7 +113,7 @@ export function EditEntryView({
 
   const MEAL_TYPES = ["Breakfast", "Lunch", "Dinner", "Snack"];
   const [selectedMealType, setSelectedMealType] = useState(
-    MEAL_TYPES.includes(initialData.mealType) ? initialData.mealType : "Snack"
+    MEAL_TYPES.includes(initialData.mealType) ? initialData.mealType : localMealLabel()
   );
 
   const [isSaving, setIsSaving] = useState(false);

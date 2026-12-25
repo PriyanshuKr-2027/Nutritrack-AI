@@ -153,7 +153,7 @@ export function VoiceRecordView({ onClose, onComplete, onManualFallback }: Voice
       controller.abort();
       setErrorMsg("Voice detection timed out. Try again or enter foods manually.");
       setState("error");
-    }, 22000);
+    }, 30000);
     setState("processing");
     try {
       const result = await detectFoodFromVoice(uri, undefined, controller.signal);

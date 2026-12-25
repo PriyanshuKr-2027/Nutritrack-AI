@@ -20,6 +20,8 @@ export interface LabelData {
   sodium: string;
   sugar: string;
   rawOcrText?: string;
+  per100Calories?: string;
+  reviewLabel?: boolean;
 }
 
 export interface OcrLineBox {

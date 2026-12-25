@@ -157,3 +157,17 @@ export function computeDayStreaks(uniqueDays: ReadonlySet<string>, todayStr: str
     totalDaysLogged,
   };
 }
+
+/** Suggest once when starting a new meal. Confirmation owns subsequent edits. */
+export function localMealType(now = new Date()): 'breakfast' | 'lunch' | 'snack' | 'dinner' {
+  const hour = now.getHours();
+  if (hour >= 5 && hour < 11) return 'breakfast';
+  if (hour >= 11 && hour < 16) return 'lunch';
+  if (hour >= 19 && hour < 23) return 'dinner';
+  return 'snack';
+}
+
+export function localMealLabel(now = new Date()): string {
+  const type = localMealType(now);
+  return type[0].toUpperCase() + type.slice(1);
+}

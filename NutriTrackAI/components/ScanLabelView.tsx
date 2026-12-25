@@ -1,3 +1,4 @@
+import { localMealType } from '../lib/dateUtils';
 import React, { useState, useRef, useEffect } from "react";
 import {
   View,
@@ -11,15 +12,13 @@ import {
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CameraView, useCameraPermissions } from "expo-camera";
-import { lookupBarcode, isValidBarcode } from "../lib/barcodeScanner";
 import { parseNutritionLabel } from "../lib/ocrParser";
-import { useNetInfo } from "../lib/useNetInfo";
 import { ErrorModal } from "./ErrorModal";
 import { StateView } from "./StateView";
 import type { LabelData, OcrLineBox } from "../lib/types";
 
 // Load native ML Kit OCR lazily so web bundles don't crash on import.
-function getOcrModule(): { recognize: (uri: string) => Promise<any[]> } | null {
+function getOcrModule(): typeof import("rn-mlkit-ocr").default | null {
   if (Platform.OS === "web") return null;
   try {
     const mod = require("rn-mlkit-ocr");
@@ -33,7 +32,7 @@ interface ScanLabelViewProps {
   onClose: () => void;
   onComplete: (
     data: LabelData,
-    source: "openfoodfacts" | "ocr",
+    source: "ocr",
     uri?: string
   ) => void;
   onSearchFallback?: () => void;
@@ -65,7 +64,7 @@ export function ScanLabelView({ onClose, onComplete, onSearchFallback }: ScanLab
             icon="globe"
             tone="neutral"
             title="Scanner isn't available on web"
-            description="Use the mobile app to scan barcodes and labels, or search manually."
+            description="Use the mobile app to scan nutrition labels, or search manually."
             primaryLabel="Search foods"
             onPrimary={onSearchFallback ?? onClose}
           />
@@ -83,7 +82,8 @@ function NativeScanLabelView({ onClose, onComplete }: Omit<ScanLabelViewProps, "
   const [hasRequested, setHasRequested] = useState(false);
   const cameraRef = useRef<CameraView>(null);
   const insets = useSafeAreaInsets();
-  const { isConnected } = useNetInfo();
+  const busy = useRef(false);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     if (permission && !permission.granted && permission.canAskAgain && !hasRequested) {
@@ -115,42 +115,8 @@ function NativeScanLabelView({ onClose, onComplete }: Omit<ScanLabelViewProps, "
     );
   }
 
-  const handleBarcodeScanned = async (result: { data: string }) => {
-    if (isProcessing) return;
-    const barcode = (result.data || "").trim();
-    if (!isValidBarcode(barcode)) return;
-
-    if (!isConnected) {
-      setIsProcessing(true);
-      Alert.alert(
-        "Offline",
-        "Barcode lookup needs internet. You can still scan the nutrition label offline."
-      );
-      setTimeout(() => setIsProcessing(false), 2500);
-      return;
-    }
-
-    setIsProcessing(true);
-    try {
-      const data = await lookupBarcode(barcode);
-      if (data) {
-        onComplete(data, "openfoodfacts");
-      } else {
-        Alert.alert(
-          "Not Found",
-          "Product not in OpenFoodFacts. Try scanning the nutrition label instead."
-        );
-        setTimeout(() => setIsProcessing(false), 2000);
-      }
-    } catch (err) {
-      console.warn("[ScanLabelView] Barcode lookup error:", err);
-      Alert.alert("Lookup Failed", "Could not look up barcode. Try scanning the label.");
-      setTimeout(() => setIsProcessing(false), 2000);
-    }
-  };
-
   const handleScanLabel = async () => {
-    if (isProcessing || !cameraRef.current) return;
+    if (!ready || busy.current || !cameraRef.current) return;
     const ocr = getOcrModule();
     if (!ocr) {
       Alert.alert(
@@ -160,6 +126,8 @@ function NativeScanLabelView({ onClose, onComplete }: Omit<ScanLabelViewProps, "
       return;
     }
 
+    busy.current = true;
+    let stage = "capture";
     setIsProcessing(true);
     try {
       const photo = await cameraRef.current.takePictureAsync({
@@ -169,10 +137,12 @@ function NativeScanLabelView({ onClose, onComplete }: Omit<ScanLabelViewProps, "
 
       if (!photo?.uri) throw new Error("Failed to capture image");
 
-      const recognized = await ocr.recognize(photo.uri);
-      const blocks = Array.isArray(recognized) ? recognized : [];
-      const rawText = blocks.map((b: any) => b?.text || "").join("\n");
-
+      stage = "recognition";
+      const recognized = await ocr.recognizeText(photo.uri);
+      const blocks = recognized.blocks ?? [];
+      const rawText = recognized.text?.trim() || blocks.map(b => b.text).join("\n");
+      if (!rawText.trim()) stage = "empty";
+      if (!rawText.trim()) throw new Error("No text detected. Move closer and try again.");
       const lineBoxes: OcrLineBox[] = [];
       for (const block of blocks) {
         if (Array.isArray(block?.lines) && block.lines.length > 0) {
@@ -184,10 +154,13 @@ function NativeScanLabelView({ onClose, onComplete }: Omit<ScanLabelViewProps, "
         }
       }
 
+      stage = "parser";
       const parsed = parseNutritionLabel(rawText, lineBoxes);
       const data: LabelData = {
+        per100Calories: parsed.per100Calories,
+        reviewLabel: parsed.reviewLabel,
         productName: "",
-        mealType: "snack",
+        mealType: localMealType(),
         servingSize: parsed.servingSize || "",
         calories: parsed.calories || "",
         protein: parsed.protein || "",
@@ -200,8 +173,14 @@ function NativeScanLabelView({ onClose, onComplete }: Omit<ScanLabelViewProps, "
 
       onComplete(data, "ocr", photo.uri);
     } catch (err) {
-      console.error("[OCR error]", err);
-      Alert.alert("Error", "Could not read label. Try again.");
+      const hint = stage === "capture" ? "Could not take the photo. Hold still and retry."
+        : stage === "empty" ? "No text detected. Move closer and avoid glare."
+        : stage === "parser" ? "Text detected, but the nutrition table could not be parsed."
+        : "Text recognition failed. Try a well-lit, upright photo.";
+      console.warn("[OCR]", stage, (err as {code?: string})?.code);
+      Alert.alert("Scan failed", hint + " (ocr_" + stage + ")");
+    } finally {
+      busy.current = false;
       setIsProcessing(false);
     }
   };
@@ -213,10 +192,8 @@ function NativeScanLabelView({ onClose, onComplete }: Omit<ScanLabelViewProps, "
         style={StyleSheet.absoluteFillObject}
         facing="back"
         enableTorch={flashOn}
-        barcodeScannerSettings={{
-          barcodeTypes: ["ean13", "ean8", "upc_a", "upc_e", "qr"],
-        }}
-        onBarcodeScanned={isProcessing ? undefined : handleBarcodeScanned}
+        onCameraReady={() => setReady(true)}
+        onMountError={() => Alert.alert("Camera unavailable", "Close and reopen the scanner. (camera_mount)")}
       />
 
       <View style={StyleSheet.absoluteFillObject} className="bg-black/30" />
@@ -258,9 +235,7 @@ function NativeScanLabelView({ onClose, onComplete }: Omit<ScanLabelViewProps, "
         <View className="items-center mt-2 px-6">
           <View className="bg-black/60 px-4 py-2 rounded-full">
             <Text className="text-white text-base font-medium text-center">
-              {isConnected
-                ? "Point at barcode or nutrition label"
-                : "Offline • Scan table or barcode"}
+              Frame the nutrition table, then tap Scan Label
             </Text>
           </View>
         </View>
@@ -292,7 +267,7 @@ function NativeScanLabelView({ onClose, onComplete }: Omit<ScanLabelViewProps, "
         <View className="p-8 pb-12 items-center justify-center mt-auto">
           <Pressable
             onPress={handleScanLabel}
-            disabled={isProcessing}
+            disabled={isProcessing || !ready}
             style={({ pressed }) => [
               { transform: [{ scale: pressed && !isProcessing ? 0.95 : 1 }] },
             ]}

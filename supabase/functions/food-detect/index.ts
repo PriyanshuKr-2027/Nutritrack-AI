@@ -1,4 +1,7 @@
 // @ts-nocheck
+import { prompt as VISION_PROMPT, enrichScan, uncertain, closeName, canonical } from "./recognition.ts";
+import { routeAI } from "./router.ts";
+import { visionProviders, extractJsonObject } from "./vision.ts";
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
 
@@ -20,10 +23,10 @@ function jsonResponse(body: unknown, status = 200): Response {
 const MAX_IMAGE_BASE64_LENGTH = 14_000_000; // ~10 MB raw JPEG
 const MAX_AUDIO_BASE64_LENGTH = 7_000_000;  // ~5 MB raw audio
 const MAX_FOOD_NAME_LENGTH = 100;
-const VISION_ATTEMPT_TIMEOUT_MS = 4500;
+const VISION_ATTEMPT_TIMEOUT_MS = 5000;
 const TEXT_ATTEMPT_TIMEOUT_MS = 4000;
-const OFF_TIMEOUT_MS = 3000;
-const MAX_VISION_ATTEMPTS = 3;
+const OFF_TIMEOUT_MS = 1500;
+const USER_PHOTO_LIMIT = 5;
 const USER_DAILY_DETECT_LIMIT = 60;
 
 const ALLOWED_MEAL_TYPES = new Set(["breakfast", "lunch", "dinner", "snack"]);
@@ -42,91 +45,15 @@ const AUDIO_MIME_TO_EXT: Record<string, string> = {
   "audio/flac": ".flac",
 };
 
-// --- API Provider Definitions ---
-interface Provider {
-  id: string;
-  key: string;
-  dailyBudget: number;
-  endpoint: string;
-  model: string;
-  rpmLimit: number;
-}
+const photoProviders = visionProviders(name => Deno.env.get(name));
 
-const VISION_PROVIDERS: Provider[] = [
-  {
-    id: "groq_1",
-    key: Deno.env.get("GROQ_KEY_1") || "",
-    dailyBudget: 950,
-    endpoint: "https://api.groq.com/openai/v1/chat/completions",
-    model: "meta-llama/llama-4-scout-17b-16e-instruct",
-    rpmLimit: 30,
-  },
-  {
-    id: "groq_2",
-    key: Deno.env.get("GROQ_KEY_2") || "",
-    dailyBudget: 950,
-    endpoint: "https://api.groq.com/openai/v1/chat/completions",
-    model: "meta-llama/llama-4-scout-17b-16e-instruct",
-    rpmLimit: 30,
-  },
-  {
-    id: "groq_3",
-    key: Deno.env.get("GROQ_KEY_3") || "",
-    dailyBudget: 950,
-    endpoint: "https://api.groq.com/openai/v1/chat/completions",
-    model: "meta-llama/llama-4-scout-17b-16e-instruct",
-    rpmLimit: 30,
-  },
-  {
-    id: "groq_4",
-    key: Deno.env.get("GROQ_KEY_4") || "",
-    dailyBudget: 950,
-    endpoint: "https://api.groq.com/openai/v1/chat/completions",
-    model: "meta-llama/llama-4-scout-17b-16e-instruct",
-    rpmLimit: 30,
-  },
-  {
-    id: "openrouter",
-    key: Deno.env.get("OPENROUTER_KEY") || "",
-    dailyBudget: 180,
-    endpoint: "https://openrouter.ai/api/v1/chat/completions",
-    model: "qwen/qwen3-vl:free",
-    rpmLimit: 60,
-  },
-];
-
+// Voice and nutrition retain their own credential rotation and usage counters.
+const groqAccounts = [1, 2, 3, 4].map(n => ({
+  id: "groq_" + n,
+  key: Deno.env.get("GROQ_KEY_" + n) || (n === 1 && Deno.env.get("GROQ_API_KEY")) || "",
+  dailyBudget: 950,
+}));
 // --- AI Prompts ---
-const VISION_PROMPT = `
-You are an expert in Indian cuisine. Identify ALL food items in this meal photo.
-
-INDIAN FOODS:
-Staples: dal (yellow/black/masoor/toor/moong/rajma/chole), chawal/rice, roti/chapati, paratha, puri, bhatura, naan
-Curries: palak paneer, matar paneer, kadai paneer, aloo gobhi, bhindi masala, mix veg
-South Indian: dosa (plain/masala/rava), idli, vada, sambar, rasam, coconut chutney
-Snacks: samosa, pakode, pav bhaji, chole bhature, aloo tikki, dhokla
-Sides: raita, papad, achaar, chutney (green/red/coconut)
-Sweets: gulab jamun, jalebi, kheer, halwa, ladoo
-Rice: biryani, pulao, khichdi, curd rice
-
-Standard portions: 1 katori=150ml, 1 cup rice=200g, 1 roti=45g, 1 papad=12g
-
-RULES:
-- Scan entire image, miss nothing
-- For thali: list EACH component separately
-- Include estimated weight in grams inside portion, e.g. "1 katori (150g)" or "2 rotis (90g)"
-- DO NOT include estimated_calories (nutrition from our database)
-- Be specific: "Dal (yellow lentils)" not "soup"
-
-Return ONLY valid JSON, no markdown:
-{
-  "foods": [
-    {"name": "Dal (yellow lentils)", "portion": "1 katori (150g)", "quantity": 1, "confidence": 0.95, "category": "main"}
-  ],
-  "meal_type": "breakfast|lunch|dinner|snack",
-  "total_items": 1
-}
-category: "main"|"bread"|"side"|"condiment"|"sweet"|"drink"
-`;
 
 const VOICE_SYSTEM_PROMPT = `
 You parse Indian food logs from Hinglish speech (mixed Hindi + English).
@@ -171,7 +98,7 @@ Return ONLY valid JSON with numeric values and no markdown:
 `;
 
 // --- Helpers ---
-let roundRobinOffset = Math.floor(Math.random() * VISION_PROVIDERS.length);
+let roundRobinOffset = Math.floor(Math.random() * groqAccounts.length);
 
 interface FoodItemWithNutrition {
   name: string;
@@ -243,22 +170,6 @@ function clampNum(val: unknown, min: number, max: number, fallback: number): num
   return Math.min(max, Math.max(min, Math.round(n * 100) / 100));
 }
 
-function extractJsonObject(rawContent: string): any {
-  const trimmed = (rawContent || "").trim();
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
-  const candidate = fenced ? fenced[1].trim() : trimmed;
-  try {
-    return JSON.parse(candidate);
-  } catch {
-    const start = candidate.indexOf("{");
-    const end = candidate.lastIndexOf("}");
-    if (start !== -1 && end > start) {
-      return JSON.parse(candidate.slice(start, end + 1));
-    }
-    throw new Error("Model returned invalid JSON");
-  }
-}
-
 function normalizeMealType(raw: unknown): "breakfast" | "lunch" | "dinner" | "snack" {
   const lower = String(raw ?? "").toLowerCase().trim();
   return ALLOWED_MEAL_TYPES.has(lower) ? (lower as any) : "snack";
@@ -290,9 +201,9 @@ function plausibleNutrition(values: any): boolean {
   return Math.abs(kcal - energy) <= Math.max(30, energy * 0.3);
 }
 
-async function availableGroqProviders(supabaseAdmin: any, role: string): Promise<Provider[]> {
+async function availableGroqProviders(supabaseAdmin: any, role: string): Promise<typeof groqAccounts> {
   const usage = await loadUsageMap(supabaseAdmin);
-  return VISION_PROVIDERS.filter(p => p.id.startsWith("groq") && p.key &&
+  return groqAccounts.filter(p => p.key &&
     (usage[p.id + role] ?? 0) < p.dailyBudget);
 }
 
@@ -324,98 +235,6 @@ async function loadUsageMap(supabaseAdmin: any): Promise<Record<string, number>>
   );
 }
 
-// --- Iterative Vision API Runner (No recursive fan-out, excludes failed providers) ---
-async function runVisionWithFailover(
-  imageBase64: string,
-  supabaseAdmin: any,
-  signal: AbortSignal,
-): Promise<{ data: any; provider: string } | { manual: true; reason: string }> {
-  const usageMap = await loadUsageMap(supabaseAdmin);
-  const available = VISION_PROVIDERS.filter(
-    (p) => p.key !== "" && (usageMap[p.id] ?? 0) < p.dailyBudget,
-  );
-
-  if (available.length === 0) {
-    return { manual: true, reason: "daily_limit_reached" };
-  }
-
-  const startIdx = roundRobinOffset % available.length;
-  roundRobinOffset = (roundRobinOffset + 1) % 100000;
-
-  const tried = new Set<string>();
-  let sawRateLimit = false;
-  const maxTries = Math.min(MAX_VISION_ATTEMPTS, available.length);
-
-  for (let i = 0; i < maxTries; i++) {
-    signal.throwIfAborted();
-    const provider = available[(startIdx + i) % available.length];
-    if (tried.has(provider.id)) continue;
-    tried.add(provider.id);
-
-    console.log(`[Vision] Attempt ${i + 1}/${maxTries} via ${provider.id}`);
-    try {
-      const isOpenRouter = provider.id === "openrouter";
-      const reqBody: any = {
-        model: provider.model,
-        messages: [
-          {
-            role: "user",
-            content: [
-              { type: "text", text: VISION_PROMPT },
-              {
-                type: "image_url",
-                image_url: { url: `data:image/jpeg;base64,${imageBase64}` },
-              },
-            ],
-          },
-        ],
-        max_tokens: 1000,
-        temperature: 0.3,
-      };
-
-      if (!isOpenRouter) {
-        reqBody.response_format = { type: "json_object" };
-      }
-
-      const response = await fetch(provider.endpoint, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${provider.key}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(reqBody),
-        signal: AbortSignal.any([signal, AbortSignal.timeout(VISION_ATTEMPT_TIMEOUT_MS)]),
-      });
-
-      if (response.status === 429) {
-        sawRateLimit = true;
-        console.warn(`[Vision] ${provider.id} returned 429`);
-        continue;
-      }
-
-      if (!response.ok) {
-        console.warn(`[Vision] ${provider.id} HTTP ${response.status}`);
-        continue;
-      }
-
-      const data = await response.json();
-      await recordUsage(supabaseAdmin, provider.id);
-
-      const contentStr = data.choices?.[0]?.message?.content || "{}";
-      const parsed = extractJsonObject(contentStr);
-      return { data: parsed, provider: provider.id };
-    } catch (error) {
-      console.warn(`[Vision] ${provider.id} failed:`, error?.message ?? error);
-      continue;
-    }
-  }
-
-  return {
-    manual: true,
-    reason: sawRateLimit ? "rate_limited" : "provider_unavailable",
-  };
-}
-
 // --- Nutrition Lookup Pipeline ---
 async function getLLMNutrition(
   foodName: string,
@@ -444,7 +263,8 @@ async function getLLMNutrition(
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            model: "llama-3.3-70b-versatile",
+            model: "qwen/qwen3.8-27b",
+            reasoning_effort: "none",
             messages: [
               { role: "system", content: NUTRITION_SYSTEM_PROMPT },
               { role: "user", content: foodName },
@@ -552,7 +372,7 @@ async function getNutritionForFood(
 
 // --- Nutrition resolution ---
 async function lookupNutrition(
-  foodItem: { name: string; portion?: string; quantity?: number; size?: string | null },
+  foodItem: { photo?: boolean; name: string; portion?: string; quantity?: number; size?: string | null },
   supabaseAdmin: any,
   signal: AbortSignal,
 ): Promise<FoodItemWithNutrition | null> {
@@ -568,11 +388,11 @@ async function lookupNutrition(
     rawPortion ||
     (foodItem.size ? `${qty} ${foodItem.size}` : `${qty} serving${qty !== 1 ? "s" : ""}`);
 
-  console.log(`[Lookup] Checking DB for: ${cleanName}`);
+
 
   // Exact + adjective-stripped trigram resolver (IFCT -> USDA -> ai_generated)
   let existing: any = null;
-  for (const candidate of normalizeLookupCandidates(cleanName)) {
+  for (const candidate of foodItem.photo ? [cleanName] : normalizeLookupCandidates(cleanName)) {
     signal.throwIfAborted();
     const { data: searchResults, error: rpcError } = await supabaseAdmin.rpc(
       "resolve_food_nutrition",
@@ -586,6 +406,7 @@ async function lookupNutrition(
 
     if (searchResults && searchResults.length > 0) {
       const match = searchResults[0];
+      if (foodItem.photo && !closeName(canonical(match.name),canonical(cleanName))) continue;
       if (match.source === "ifct" || match.source === "usda") {
         existing = match;
         break;
@@ -612,7 +433,7 @@ async function lookupNutrition(
         : defaultPortionLabel);
 
     return {
-      name: cleanName,
+      name: foodItem.photo ? cleanName : existing.name.trim(),
       portion: resolvedPortion,
       quantity: qty,
       size: foodItem.size ?? null,
@@ -674,7 +495,7 @@ async function transcribeWithFailover(
     const formData = new FormData();
     formData.append("file", audioFile);
     formData.append("model", "whisper-large-v3");
-    formData.append("language", "hi");
+    // Let Whisper detect the recording language.
     formData.append("response_format", "json");
     formData.append("temperature", "0.0");
 
@@ -738,7 +559,8 @@ async function parseVoiceWithFailover(
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            model: "llama-3.1-8b-instant",
+            model: "qwen/qwen3.8-27b",
+            reasoning_effort: "none",
             messages: [
               { role: "system", content: VOICE_SYSTEM_PROMPT },
               { role: "user", content: transcript },
@@ -785,7 +607,8 @@ serve(async (req) => {
   }
 
   const started = Date.now();
-  let signal = AbortSignal.any([req.signal, AbortSignal.timeout(20000)]);
+  let stage = "authorization";
+  let signal = AbortSignal.any([req.signal, AbortSignal.timeout(25000)]);
   try {
     // 1. Auth Check
     const authHeader = req.headers.get("Authorization");
@@ -822,7 +645,7 @@ serve(async (req) => {
     const { mode, imageBase64, audioBase64, mimeType } = body ?? {};
 
     if (mode !== "photo" && mode !== "voice") return jsonResponse({ error: "Invalid mode" }, 400);
-    const budget = mode === "photo" ? 10000 : 20000;
+    const budget = mode === "photo" ? 25000 : 20000;
     signal = AbortSignal.any([signal, AbortSignal.timeout(Math.max(0, budget - (Date.now() - started)))]);
     const payload = mode === "photo" ? imageBase64 : audioBase64;
     if (typeof payload !== "string" || !payload) return jsonResponse({ error: "Missing media" }, 400);
@@ -831,55 +654,93 @@ serve(async (req) => {
     }
 
     const day = getTodayUtc();
-    const limitResponse = () => jsonResponse({
+    const isPhoto = mode === "photo";
+    const limit = isPhoto ? USER_PHOTO_LIMIT : USER_DAILY_DETECT_LIMIT;
+    const limitResponse = () => isPhoto
+      ? jsonResponse({ tier: "manual", reason: "photo_limit_reached" })
+      : jsonResponse({
       code: "user_daily_limit_reached", error: "Daily AI scan limit reached. Search manually to log foods.",
     }, 429);
     const { data: usage, error: usageError } = await supabaseAdmin.from("user_daily_usage")
-      .select("call_count").eq("user_id", user.id).eq("date", day).maybeSingle();
+      .select("call_count, photo_count").eq("user_id", user.id).eq("date", day).maybeSingle();
     if (usageError) throw usageError;
-    if ((usage?.call_count ?? 0) >= USER_DAILY_DETECT_LIMIT) return limitResponse();
+    if (((isPhoto ? usage?.photo_count : usage?.call_count) ?? 0) >= limit) return limitResponse();
 
     // Only successful results consume quota. The atomic RPC resolves concurrent last slots.
     const complete = async (result: unknown) => {
       signal.throwIfAborted();
-      const { data: allowed, error } = await supabaseAdmin.rpc("check_and_increment_user_api_usage", {
-        p_user_id: user.id, p_date: day, p_daily_limit: USER_DAILY_DETECT_LIMIT,
+      const { data: allowed, error } = await supabaseAdmin.rpc(isPhoto ? "consume_photo" : "check_and_increment_user_api_usage", {
+        p_user_id: user.id, p_date: day, p_daily_limit: limit,
       });
       if (error) throw error;
       return allowed === true ? jsonResponse(result) : limitResponse();
     };
 
     if (mode === "photo") {
-      console.log(`Starting Vision process for user: ${user.id}`);
-      const visionResult = await runVisionWithFailover(imageBase64, supabaseAdmin, signal);
+      stage = "vision";
+      const attempts = [];
+      const report = event => { attempts.push(event); console.info("[vision]", JSON.stringify(event)); };
+      const attempted = new Set<string>();
+      const reserve = async (id, budget) => {
+          attempted.add(id);
+          const { data, error } = await supabaseAdmin.rpc("reserve_vision_attempt", {
+            p_provider: id, p_date: day, p_budget: budget,
+          });
+          if (error) throw error;
+          return data === true;
+        };
+      const input = { prompt: VISION_PROMPT, imageBase64 };
+      const visionResult = await routeAI(photoProviders,input,reserve,signal,VISION_ATTEMPT_TIMEOUT_MS,report);
 
       signal.throwIfAborted();
       if ("manual" in visionResult) {
-        return jsonResponse({ tier: "manual", reason: visionResult.reason }, 200);
+        return jsonResponse({ tier: "manual", attempts, reason: visionResult.reason }, 200);
       }
 
       const visionFoods = Array.isArray(visionResult.data?.foods)
         ? visionResult.data.foods
         : [];
       if (visionFoods.length === 0) {
-        return jsonResponse({ tier: "manual", reason: "no_foods_detected" }, 200);
+        return jsonResponse({ tier: "manual", attempts, reason: "no_foods_detected" }, 200);
       }
 
-      const enrichedFoods = (
-        await Promise.all(
-          visionFoods.map((food: any) =>
-            lookupNutrition(food, supabaseAdmin, signal),
-          ),
-        )
-      ).filter(Boolean);
-
+      // A second model can propose additions, never silently add calories.
+      let extra = [];
+      let secondProvider;
+      const remaining = budget - (Date.now() - started);
+      if (body.supportsReview === true && attempts.length === 1 &&
+          (visionFoods.length >= 4 || visionFoods.some(uncertain)) &&
+          remaining > 9500 && Deno.env.get("VISION_SECOND_OPINION") !== "off") {
+        const other = photoProviders.filter(p => !attempted.has(p.id)).slice(0,1);
+        // Additional views overlap. Only suggest new names and never sum counts.
+        const board = body.compartmentImage;
+        const useBoard = typeof board === "string" && board.length > 100 &&
+          board.length <= 2_000_000 && board.startsWith("/9j/");
+        const detailInput = useBoard ? {
+          imageBase64: board,
+          prompt: "Inspect each of these four overlapping food close-ups. Identify Indian foods. Only output one short line per distinct visible dish: local dish name | quantity. No descriptions or commentary. If no food, output NONE.",
+        } : input;
+        const opinion = await routeAI(other.map(p=>({...p,timeoutMs:2200})),detailInput,reserve,signal,2200,report)
+          .catch(() => null);
+        if (opinion?.data) {
+          extra = useBoard ? opinion.data.foods.map(dish => ({ ...dish, quantity: 1 })) : opinion.data.foods;
+          secondProvider = opinion.provider;
+        }
+      }
+      stage = "photo_nutrition";
+      const {foods:enrichedFoods,missing,unresolved} = await enrichScan(
+        supabaseAdmin,user.id,visionFoods,extra,visionResult.provider,signal,
+        food=>lookupNutrition({...food,photo:true},supabaseAdmin,
+          AbortSignal.any([signal,AbortSignal.timeout(Math.max(1,budget - (Date.now()-started) - 850))])),
+        secondProvider
+      );
       if (enrichedFoods.length === 0) {
-        return jsonResponse({ tier: "manual", reason: "no_foods_detected" }, 200);
+        return jsonResponse({ tier: "manual", attempts, reason: "no_foods_detected" }, 200);
       }
 
       return await complete({
         tier: "api",
-        provider: visionResult.provider,
+        attempts, provider: visionResult.provider, secondProvider, missing, unresolved,
         foods: enrichedFoods,
         meal_type: normalizeMealType(visionResult.data?.meal_type),
       });
@@ -900,7 +761,7 @@ serve(async (req) => {
         return jsonResponse({ error: "Invalid base64 audio" }, 400);
       }
 
-      // Step 1: Whisper Transcription
+      stage = "transcription";
       const { transcript } = await transcribeWithFailover(
         bytes,
         safeMime,
@@ -914,18 +775,18 @@ serve(async (req) => {
         return jsonResponse({ transcript: "", items: [], meal_type: "snack" });
       }
 
-      // Step 2: Voice Parser (Llama 8B)
+      stage = "voice_parser";
       const { items: rawItems, meal_type } = await parseVoiceWithFailover(
         transcript,
         supabaseAdmin,
         signal,
       );
 
-      // Step 3: Resolve nutrition
+      stage = "voice_nutrition";
       const enrichedItems = (
         await Promise.all(
           rawItems.map((item: any) =>
-            lookupNutrition(item, supabaseAdmin, signal),
+            lookupNutrition({ ...item, name: canonical(sanitizeFoodName(item.name)) }, supabaseAdmin, signal),
           ),
         )
       ).filter(Boolean);
@@ -941,8 +802,8 @@ serve(async (req) => {
 
     return jsonResponse({ error: "Invalid mode" }, 400);
   } catch (error: any) {
-    if (signal.aborted) return jsonResponse({ code: "timeout", error: "Detection timed out. Try manual entry." }, 504);
-    console.error("Function error:", error);
-    return jsonResponse({ error: error?.message || "Internal server error" }, 500);
+    console.warn("[detect]", stage, error?.name, Date.now() - started);
+    if (signal.aborted) return jsonResponse({ code: "timeout", error: "Detection timed out. Please retry." }, 504);
+    return jsonResponse({ code: stage, error: "Detection failed (" + stage + "). Please retry." }, 500);
   }
 });

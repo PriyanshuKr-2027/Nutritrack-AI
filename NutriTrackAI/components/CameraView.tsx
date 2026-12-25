@@ -15,7 +15,7 @@ interface CameraViewProps {
   onClose: () => void;
   /** onCapture receives the local URI of the captured/picked image. */
   onCapture: (imageUri: string) => void;
-  /** Optional switcher to open the packaged label / barcode scanner. */
+  /** Optional switcher to open the nutrition label scanner. */
   onSwitchToLabel?: () => void;
 }
 
