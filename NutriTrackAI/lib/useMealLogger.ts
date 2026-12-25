@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AppState, Platform } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from './supabase';
-import { getLocalDateString, getLocalDayRangeUtc } from './dateUtils';
+import { localDay, getLocalDayRangeUtc } from './dateUtils';
 import { getFoodCategoryUri } from './foodVisuals';
 import { createUniqueFoodId } from './nutritionLookup';
 import {
@@ -134,7 +134,7 @@ export function useMealLogger(
   const applyOptimisticDashboardUpdate = useCallback(
     (entry: QueuedMealEntry) => {
       if (!userId) return;
-      queryClient.setQueryData(queryKeys.dashboard(userId), (prev: any) => {
+      queryClient.setQueryData(queryKeys.dashboard(userId, localDay(new Date(entry.loggedAt))), (prev: any) => {
         if (!prev) return prev;
         const addCal = entry.items.reduce((s, i) => s + Number(i.calories || 0), 0);
         const addP = entry.items.reduce((s, i) => s + Number(i.protein_g || 0), 0);
@@ -185,7 +185,7 @@ export function useMealLogger(
 
       const mealType = mealTypeRaw.toLowerCase();
       const loggedAt = new Date().toISOString();
-      const { startIso, endIso } = getLocalDayRangeUtc(getLocalDateString());
+      const { startIso, endIso } = getLocalDayRangeUtc(localDay(new Date(loggedAt)).today);
 
       const entry: QueuedMealEntry = {
         clientMutationId: createUniqueFoodId('mealmut'),

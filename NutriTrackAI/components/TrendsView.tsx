@@ -1,3 +1,4 @@
+import { useLocalDay } from "../lib/useLocalDay";
 import React, { useMemo, useState } from "react";
 import { View, Text, Pressable, ScrollView, Dimensions, ActivityIndicator } from "react-native";
 import { Feather } from "@expo/vector-icons";
@@ -7,7 +8,6 @@ import Svg, { Defs, LinearGradient, Stop, Path, Line, Text as SvgText, G, Circle
 import Animated, { FadeIn } from "react-native-reanimated";
 import { supabase, useSession } from "../lib/supabase";
 import {
-  getLocalDateString,
   getLocalDateKeyFromIso,
   getLocalDayRangeUtc,
   shiftLocalDate,
@@ -56,17 +56,18 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
   const [selectedMetric, setSelectedMetric] = useState<MetricType>("calories");
   const [inspectedIndex, setInspectedIndex] = useState<number | null>(null);
 
+  const day = useLocalDay();
   const numDays = selectedPeriod === "7days" ? 7 : 30;
 
   const { data: trendData, isLoading, error, refetch } = useQuery({
-    queryKey: queryKeys.trends(user?.id, numDays),
+    queryKey: queryKeys.trends(user?.id, numDays, day),
     enabled: !!user?.id,
     queryFn: async () => {
-      const todayStr = getLocalDateString();
+      const todayStr = day.today;
       const startStr = shiftLocalDate(todayStr, -(numDays - 1));
       const { startIso } = getLocalDayRangeUtc(startStr);
       const { endIso } = getLocalDayRangeUtc(todayStr);
-      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+      const tz = day.timeZone;
 
       const [{ data: profile }, summaryRes] = await Promise.all([
         supabase

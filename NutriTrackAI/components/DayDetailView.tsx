@@ -1,3 +1,4 @@
+import { useLocalDay } from "../lib/useLocalDay";
 import { nutrientTotals } from '../lib/nutrientTotals';
 import React, { useState } from "react";
 import {
@@ -19,7 +20,6 @@ import { GestureDetector } from "react-native-gesture-handler";
 import { useQuery } from "@tanstack/react-query";
 import { supabase, useSession } from "../lib/supabase";
 import {
-  getLocalDateString,
   getLocalDayRangeUtc,
   shiftLocalDate,
   formatDisplayDate,
@@ -35,7 +35,6 @@ import {
 
 // Types
 export interface DayStats {
-  date: string;
   totalCalories: number;
   goalCalories: number;
   macros: {
@@ -72,10 +71,10 @@ export function DayDetailView({
   const [viewDate, setViewDate] = useState(initialDate); // YYYY-MM-DD format
   const [isNutrientsExpanded, setIsNutrientsExpanded] = useState(false);
 
-  const todayStr = getLocalDateString();
+  const { today: todayStr, timeZone } = useLocalDay();
 
   const { data: currentDay, isLoading, error: queryError, refetch } = useQuery({
-    queryKey: queryKeys.dayStats(user?.id, viewDate),
+    queryKey: [...queryKeys.dayStats(user?.id, viewDate), timeZone],
     queryFn: async () => {
       const { data: profile } = await supabase
         .from("profiles")
@@ -131,7 +130,6 @@ export function DayDetailView({
       }
 
       return {
-        date: formatDisplayDate(viewDate),
         totalCalories: tCal,
         goalCalories: profile?.calorie_goal || 2000,
         macros: {
@@ -213,7 +211,7 @@ export function DayDetailView({
             />
           </Pressable>
           <Text className="text-lg font-bold min-w-[116px] text-center text-white">
-            {currentDay?.date}
+            {formatDisplayDate(viewDate)}
           </Text>
           <Pressable
             onPress={() => {

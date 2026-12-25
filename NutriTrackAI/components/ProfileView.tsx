@@ -1,3 +1,5 @@
+import { useMealStats } from "../lib/useMealStats";
+import { useLocalDay } from "../lib/useLocalDay";
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import React, { useState } from "react";
@@ -49,13 +51,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase, useSession } from "../lib/supabase";
 import { calculatePlan } from "../lib/nutritionCalc";
 import { TABULAR_NUMS, useFluidSheetDismiss } from "../lib/motion";
-import {
-  getLocalDateString,
-  getLocalDateKeyFromIso,
-  getLocalDayRangeUtc,
-  shiftLocalDate,
-  computeStreakMetrics,
-} from "../lib/dateUtils";
 import { queryKeys } from "../lib/queryKeys";
 import {
   validateAge,
@@ -155,58 +150,8 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
     }
   });
 
-  // Fetch App Stats (local calendar timezone + meal_items calorie fallback)
-  const { data: appStats } = useQuery({
-    queryKey: queryKeys.profileStats(user?.id),
-    enabled: !!user?.id,
-    queryFn: async () => {
-      const todayStr = getLocalDateString();
-      const thirtyDaysStart = shiftLocalDate(todayStr, -29);
-      const sevenDaysStart = shiftLocalDate(todayStr, -6);
-      const { startIso } = getLocalDayRangeUtc(thirtyDaysStart);
-
-      const { data, error } = await supabase
-        .from('meals')
-        .select('logged_at, total_calories, meal_items(calories)')
-        .eq('user_id', user!.id)
-        .gte('logged_at', startIso);
-
-      if (error) throw error;
-
-      const daysLogged = new Set<string>();
-      const totalMeals = data ? data.length : 0;
-      let caloriesLast7Days = 0;
-      const daysInLast7Days = new Set<string>();
-
-      if (data) {
-        data.forEach((m: any) => {
-          const dateStr = getLocalDateKeyFromIso(m.logged_at);
-          daysLogged.add(dateStr);
-
-          if (dateStr >= sevenDaysStart && dateStr <= todayStr) {
-            const itemsSum = Array.isArray(m.meal_items)
-              ? m.meal_items.reduce((s: number, i: any) => s + Number(i.calories || 0), 0)
-              : 0;
-            caloriesLast7Days += Number(m.total_calories || 0) || itemsSum;
-            daysInLast7Days.add(dateStr);
-          }
-        });
-      }
-
-      const avgCalories = daysInLast7Days.size > 0
-        ? Math.round(caloriesLast7Days / daysInLast7Days.size)
-        : 0;
-
-      const streakInfo = computeStreakMetrics((data || []).map((m: any) => m.logged_at));
-
-      return {
-        daysLogged: daysLogged.size,
-        totalMeals,
-        avgCalories,
-        streak: streakInfo.currentStreak,
-      };
-    }
-  });
+  const day = useLocalDay();
+  const { data: appStats, isError: statsError, refetch: retryStats } = useMealStats(user?.id, day);
 
   const openEditProfile = () => {
     if (profile) {
@@ -471,13 +416,18 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
           {/* App Stats Section */}
           <View>
             <Text className="text-xs font-medium text-zinc-400 uppercase tracking-wider mb-3 px-1">Your Stats</Text>
+            {statsError && (
+              <Pressable accessibilityRole="button" onPress={() => retryStats()} className="py-3">
+                <Text className="text-amber-300">Couldn’t refresh stats. Tap to retry.</Text>
+              </Pressable>
+            )}
             <View className="flex-row flex-wrap justify-between gap-y-3">
               <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 w-[48%]">
                 <View className="flex-row items-center gap-3 mb-2">
                   <Flame size={18} color="#f97316" />
                   <Text className="text-xs text-zinc-400 font-medium">Streak</Text>
                 </View>
-                <Text className="text-xl font-bold text-white mb-1">{appStats?.streak || 0}</Text>
+                <Text className="text-xl font-bold text-white mb-1">{appStats?.currentStreak ?? '—'}</Text>
                 <Text className="text-[11px] text-zinc-400">Consecutive days</Text>
               </View>
 
@@ -486,7 +436,7 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
                   <Calendar size={18} color="#a855f7" />
                   <Text className="text-xs text-zinc-400 font-medium">Days</Text>
                 </View>
-                <Text className="text-xl font-bold text-white mb-1">{appStats?.daysLogged || 0}</Text>
+                <Text className="text-xl font-bold text-white mb-1">{appStats?.totalDaysLogged ?? '—'}</Text>
                 <Text className="text-[11px] text-zinc-400">Total days logged</Text>
               </View>
 
@@ -495,7 +445,7 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
                   <Target size={18} color="#3b82f6" />
                   <Text className="text-xs text-zinc-400 font-medium">Meals</Text>
                 </View>
-                <Text style={TABULAR_NUMS} className="text-xl font-bold text-white mb-1">{appStats?.totalMeals || 0}</Text>
+                <Text style={TABULAR_NUMS} className="text-xl font-bold text-white mb-1">{appStats?.totalMeals ?? '—'}</Text>
                 <Text className="text-[11px] text-zinc-400">Total meals logged</Text>
               </View>
 
@@ -504,8 +454,8 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
                   <Activity size={18} color="#22c55e" />
                   <Text className="text-xs text-zinc-400 font-medium">Daily Avg</Text>
                 </View>
-                <Text style={TABULAR_NUMS} className="text-xl font-bold text-white mb-1">{appStats?.avgCalories || 0}</Text>
-                <Text className="text-[11px] text-zinc-400">Last 7 days (cal)</Text>
+                <Text style={TABULAR_NUMS} className="text-xl font-bold text-white mb-1">{appStats?.avgCalories ?? '—'}</Text>
+                <Text className="text-[11px] text-zinc-400">Per logged day · last 7 days</Text>
               </View>
             </View>
           </View>

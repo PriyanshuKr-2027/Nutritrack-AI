@@ -9,6 +9,18 @@ export function getLocalDateString(date: Date = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
+export interface LocalDay {
+  today: string;
+  timeZone: string;
+}
+
+export function localDay(date = new Date()): LocalDay {
+  return {
+    today: getLocalDateString(date),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+  };
+}
+
 /** Convert an ISO timestamp string from the DB into a local YYYY-MM-DD key. */
 export function getLocalDateKeyFromIso(iso: string): string {
   const d = new Date(iso);
@@ -91,8 +103,11 @@ export function computeStreakMetrics(isoTimestamps: string[]): StreakMetrics {
     if (iso) uniqueDays.add(getLocalDateKeyFromIso(iso));
   }
 
+  return computeDayStreaks(uniqueDays, getLocalDateString());
+}
+
+export function computeDayStreaks(uniqueDays: ReadonlySet<string>, todayStr: string): StreakMetrics {
   const totalDaysLogged = uniqueDays.size;
-  const todayStr = getLocalDateString();
   const yesterdayStr = shiftLocalDate(todayStr, -1);
 
   // Current streak
@@ -121,8 +136,7 @@ export function computeStreakMetrics(isoTimestamps: string[]): StreakMetrics {
   }
 
   // This week Mon..Sun flags
-  const now = new Date();
-  const jsDay = now.getDay(); // 0=Sun..6=Sat
+  const jsDay = parseLocalDate(todayStr).getDay(); // 0=Sun..6=Sat
   const offsetFromMonday = (jsDay + 6) % 7; // Mon=0..Sun=6
   const mondayStr = shiftLocalDate(todayStr, -offsetFromMonday);
 

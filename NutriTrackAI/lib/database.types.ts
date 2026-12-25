@@ -535,6 +535,10 @@ export type Database = {
         Args: { p_daily_limit?: number; p_date: string; p_user_id: string }
         Returns: boolean
       }
+      meal_activity_stats: {
+        Args: { p_today: string; p_tz: string }
+        Returns: { logged_days: string[]; total_meals: number; avg_calories: number }[]
+      }
       get_daily_nutrition_summary: {
         Args: { p_end: string; p_start: string; p_tz?: string }
         Returns: DailyNutritionSummaryRow[]

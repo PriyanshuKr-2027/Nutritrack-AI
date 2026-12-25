@@ -1,3 +1,4 @@
+import { useLocalDay } from "../lib/useLocalDay";
 import React, { useMemo, useState } from "react";
 import {
   View,
@@ -97,10 +98,11 @@ export function SearchFoodView({
     queryFn: () => fetchUserFavorites(user!.id),
   });
 
+  const day = useLocalDay();
   const { data: yesterdayMeals = [] } = useQuery({
-    queryKey: queryKeys.yesterdayMeals(user?.id),
+    queryKey: queryKeys.yesterdayMeals(user?.id, day),
     enabled: !!user?.id && !!onCopyYesterdayMeal && !singleSelectOnly,
-    queryFn: () => fetchYesterdayMeals(user!.id),
+    queryFn: () => fetchYesterdayMeals(user!.id, day.today),
   });
 
   const favoriteNames = useMemo(

@@ -92,9 +92,9 @@ export async function toggleUserFavorite(
   return true;
 }
 
-export async function fetchYesterdayMeals(userId: string): Promise<YesterdayMealGroup[]> {
+export async function fetchYesterdayMeals(userId: string, today = getLocalDateString()): Promise<YesterdayMealGroup[]> {
   if (!userId) return [];
-  const yesterdayStr = shiftLocalDate(getLocalDateString(), -1);
+  const yesterdayStr = shiftLocalDate(today, -1);
   const { startIso, endIso } = getLocalDayRangeUtc(yesterdayStr);
 
   const { data: meals, error } = await supabase

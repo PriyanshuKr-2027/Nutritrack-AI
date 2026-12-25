@@ -1,3 +1,4 @@
+import { useLocalDay } from "../lib/useLocalDay";
 import React, { useState, useMemo } from "react";
 import {
   View,
@@ -27,7 +28,6 @@ import { supabase, useSession } from "../lib/supabase";
 import {
   getLocalDateKeyFromIso,
   getLocalDayRangeUtc,
-  getLocalDateString,
   shiftLocalDate,
   formatDisplayDate,
   isValidLocalDateString,
@@ -115,7 +115,7 @@ export function HistoryView({
   }, [showOptions]);
 
   const { user } = useSession();
-  const today = getLocalDateString();
+  const { today, timeZone } = useLocalDay();
   const custom = dateRange === "Custom";
   const start = dateRange === "Last 7 Days" ? shiftLocalDate(today, -6)
     : dateRange === "Last 30 Days" ? shiftLocalDate(today, -29)
@@ -239,7 +239,7 @@ export function HistoryView({
       if (!a.items.length || !b.items.length) return 0;
       return b.items[0].timestampRaw! - a.items[0].timestampRaw!;
     });
-  }, [data]);
+  }, [data, today, timeZone]);
 
   const hasHistory = filteredHistory.length > 0;
 

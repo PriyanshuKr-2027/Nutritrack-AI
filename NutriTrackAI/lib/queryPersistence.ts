@@ -2,8 +2,17 @@
 // React Query client + AsyncStorage persister so Dashboard/Trends/Favorites work offline.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { QueryClient } from '@tanstack/react-query';
+import { AppState, Platform } from 'react-native';
+import { focusManager, QueryClient } from '@tanstack/react-query';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
+
+// React Query handles browser visibility itself. Native resume should refresh stale queries too.
+if (Platform.OS !== 'web') {
+  focusManager.setEventListener(setFocused => {
+    const subscription = AppState.addEventListener('change', state => setFocused(state === 'active'));
+    return () => subscription.remove();
+  });
+}
 
 export const QUERY_CACHE_STORAGE_KEY = 'NUTRITRACK_REACT_QUERY_CACHE_V1';
 

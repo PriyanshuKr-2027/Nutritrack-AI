@@ -5,7 +5,10 @@ import {
   isValidLocalDateString,
   getLocalDateString,
   computeStreakMetrics,
+  computeDayStreaks,
+  localDay,
 } from '../lib/dateUtils';
+import { queryKeys } from '../lib/queryKeys';
 import { isValidBarcode } from '../lib/barcodeScanner';
 import {
   validateAge,
@@ -34,6 +37,32 @@ describe('dateUtils & validation', () => {
     expect(streak.currentStreak).toBe(3);
     expect(streak.longestStreak).toBe(3);
     expect(streak.totalDaysLogged).toBe(3);
+  });
+
+  it('keeps all-time streaks across month and year boundaries', () => {
+    const today = '2027-01-04';
+    const days = new Set(Array.from({ length: 365 }, (_, i) => shiftLocalDate(today, -i)));
+    expect(computeDayStreaks(days, today)).toMatchObject({
+      currentStreak: 365, longestStreak: 365, totalDaysLogged: 365, daysThisWeek: 1,
+    });
+    days.delete(shiftLocalDate(today, -45));
+    expect(computeDayStreaks(days, today).currentStreak).toBe(45);
+    expect(computeDayStreaks(days, shiftLocalDate(today, 1)).currentStreak).toBe(45);
+    expect(computeDayStreaks(days, shiftLocalDate(today, 2)).currentStreak).toBe(0);
+  });
+
+  it('separates relative date queries at local midnight and after travel', () => {
+    const before = localDay(new Date(2026, 11, 31, 23, 59, 59));
+    const after = localDay(new Date(2027, 0, 1));
+    const keys = (day: typeof before) => [
+      queryKeys.dashboard('user', day), queryKeys.yesterdayMeals('user', day),
+      queryKeys.profileStats('user', day), queryKeys.trends('user', 7, day),
+    ];
+    const moved = { ...before, timeZone: before.timeZone === 'UTC' ? 'Asia/Kolkata' : 'UTC' };
+    keys(before).forEach((key, index) => {
+      expect(key).not.toEqual(keys(after)[index]);
+      expect(key).not.toEqual(keys(moved)[index]);
+    });
   });
 
   it('validates barcodes and user health bounds', () => {

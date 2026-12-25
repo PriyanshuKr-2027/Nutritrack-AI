@@ -1,3 +1,5 @@
+import { useMealStats } from "../lib/useMealStats";
+import { useLocalDay } from "../lib/useLocalDay";
 import React, { useState } from "react";
 import { View, Text, Pressable, StyleSheet, ScrollView } from "react-native";
 import { Feather } from "@expo/vector-icons";
@@ -19,8 +21,6 @@ import { supabase, useSession } from "../lib/supabase";
 import {
   getLocalDateString,
   getLocalDayRangeUtc,
-  shiftLocalDate,
-  computeStreakMetrics,
 } from "../lib/dateUtils";
 import { queryKeys } from "../lib/queryKeys";
 import { FLUID_SPRING, PRESS_SPRING, TABULAR_NUMS, hapticLight } from "../lib/motion";
@@ -68,11 +68,12 @@ export function DashboardView({
   const [showStreakScreen, setShowStreakScreen] = useState(false);
   const { isConnected } = useNetInfo();
 
-  const todayLocal = getLocalDateString();
+  const day = useLocalDay();
+  const { data: streak, refetch: retryStats } = useMealStats(user?.id, day);
 
   // ─── Data Fetching with React Query ──────────────────────────────────────────
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: queryKeys.dashboard(user?.id),
+    queryKey: queryKeys.dashboard(user?.id, day),
     enabled: !!user?.id,
     queryFn: async () => {
       // 1. Get profile goals
@@ -90,7 +91,7 @@ export function DashboardView({
       };
 
       // 2. Get today's consumed items using local-calendar day bounds
-      const { startIso, endIso } = getLocalDayRangeUtc(todayLocal);
+      const { startIso, endIso } = getLocalDayRangeUtc(day.today);
       const { data: meals, error: mealsError } = await supabase
         .from("meals")
         .select("id, meal_type, logged_at")
@@ -146,19 +147,7 @@ export function DashboardView({
         }
       }
 
-      // 3. Compute live streak metrics from logged_at timestamps (last 180 days)
-      const sinceIso = getLocalDayRangeUtc(shiftLocalDate(todayLocal, -180)).startIso;
-      const { data: historyRows } = await supabase
-        .from("meals")
-        .select("logged_at")
-        .eq("user_id", user!.id)
-        .gte("logged_at", sinceIso);
-
-      const streak = computeStreakMetrics(
-        (historyRows || []).map((r) => r.logged_at)
-      );
-
-      return { goals, consumed, recentMeals, streak };
+      return { goals, consumed, recentMeals };
     }
   });
 
@@ -166,18 +155,10 @@ export function DashboardView({
   const consumed = data?.consumed || { cal: 0, p: 0, c: 0, f: 0, fib: 0 };
   const recentMeals = data?.recentMeals || [];
   const { data: yesterdayMeals = [] } = useQuery({
-    queryKey: queryKeys.yesterdayMeals(user?.id),
+    queryKey: queryKeys.yesterdayMeals(user?.id, day),
     enabled: !!user?.id && !!onCopyYesterdayMeal,
-    queryFn: () => fetchYesterdayMeals(user!.id),
+    queryFn: () => fetchYesterdayMeals(user!.id, day.today),
   });
-  const streak = data?.streak || {
-    currentStreak: 0,
-    longestStreak: 0,
-    daysThisWeek: 0,
-    weekLoggedFlags: [false, false, false, false, false, false, false],
-    totalDaysLogged: 0,
-  };
-
   // FAB Animation state
   const fabRotation = useSharedValue(0);
   const fabScale = useSharedValue(1);
@@ -215,18 +196,19 @@ export function DashboardView({
             <Pressable
               onPress={() => {
                 hapticLight();
-                setShowStreakScreen(true);
+                if (streak) setShowStreakScreen(true);
+                else void retryStats();
               }}
               hitSlop={6}
               accessibilityRole="button"
-              accessibilityLabel={`Current streak: ${streak.currentStreak} days`}
+              accessibilityLabel={streak ? `Current streak: ${streak.currentStreak} days` : "Refresh streak"}
               style={({ pressed }) => [
                 { transform: [{ scale: pressed ? 0.97 : 1 }], opacity: pressed ? 0.85 : 1 },
               ]}
               className="flex-row items-center gap-1.5 bg-[#2a1705] border border-orange-900/30 px-3 min-h-[36px] rounded-full"
             >
               <Flame size={16} color="#f97316" />
-              <Text style={TABULAR_NUMS} className="text-orange-400 text-sm font-bold">{streak.currentStreak}d</Text>
+              <Text style={TABULAR_NUMS} className="text-orange-400 text-sm font-bold">{streak ? `${streak.currentStreak}d` : '—'}</Text>
             </Pressable>
             <Pressable
               onPress={onOpenProfile}
@@ -540,15 +522,17 @@ export function DashboardView({
       </AnimatedPressable>
 
       {/* Streak Screen */}
-      <StreakScreen
-        isOpen={showStreakScreen}
-        onClose={() => setShowStreakScreen(false)}
-        currentStreak={streak.currentStreak}
-        longestStreak={streak.longestStreak}
-        daysThisWeek={streak.daysThisWeek}
-        weekLoggedFlags={streak.weekLoggedFlags}
-        totalDaysLogged={streak.totalDaysLogged}
-      />
+      {streak && (
+        <StreakScreen
+          isOpen={showStreakScreen}
+          onClose={() => setShowStreakScreen(false)}
+          currentStreak={streak.currentStreak}
+          longestStreak={streak.longestStreak}
+          daysThisWeek={streak.daysThisWeek}
+          weekLoggedFlags={streak.weekLoggedFlags}
+          totalDaysLogged={streak.totalDaysLogged}
+        />
+      )}
     </View>
   );
 }
