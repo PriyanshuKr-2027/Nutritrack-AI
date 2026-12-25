@@ -54,6 +54,20 @@ export function useAppNavigation(hasSession: boolean) {
   const [scannedLabelData, setScannedLabelData] = useState<LabelData | null>(null);
   const [labelScanSource, setLabelScanSource] = useState<'openfoodfacts' | 'ocr'>('openfoodfacts');
 
+  const resetToDashboard = useCallback(() => {
+    setCapturedImageUri(null);
+    setDetectedFoods([]);
+    setFinalResultData(null);
+    setCurrentCacheMatch(null);
+    setIsAddingToMultiConfirm(false);
+    setReplaceTargetId(null);
+    setDayDetailOrigin('history');
+    setMealDetailOrigin('history');
+    setCurrentFlow(null);
+    setCurrentView('dashboard');
+    setActiveTab('home');
+  }, []);
+
   const navigateBack = useCallback((): boolean => {
     switch (currentView) {
       case 'dashboard':
@@ -98,13 +112,7 @@ export function useAppNavigation(hasSession: boolean) {
         setCurrentView('scanLabel');
         return true;
       case 'finalResults':
-        if (currentFlow === 'camera' || currentFlow === 'voice' || currentFlow === 'manual') {
-          setCurrentView('multiConfirm');
-        } else if (currentFlow === 'label') {
-          setCurrentView('labelResult');
-        } else {
-          setCurrentView('dashboard');
-        }
+        resetToDashboard();
         return true;
       case 'mealDetail':
         if (mealDetailOrigin === 'dayDetail' && selectedDate) {
@@ -132,6 +140,7 @@ export function useAppNavigation(hasSession: boolean) {
         return true;
     }
   }, [
+    resetToDashboard,
     currentView,
     currentFlow,
     isAddingToMultiConfirm,
@@ -165,20 +174,6 @@ export function useAppNavigation(hasSession: boolean) {
     setSelectedMealId(id);
     setMealDetailOrigin(origin);
     setCurrentView('mealDetail');
-  }, []);
-
-  const resetToDashboard = useCallback(() => {
-    setCapturedImageUri(null);
-    setDetectedFoods([]);
-    setFinalResultData(null);
-    setCurrentCacheMatch(null);
-    setIsAddingToMultiConfirm(false);
-    setReplaceTargetId(null);
-    setDayDetailOrigin('history');
-    setMealDetailOrigin('history');
-    setCurrentFlow(null);
-    setCurrentView('dashboard');
-    setActiveTab('home');
   }, []);
 
   return {

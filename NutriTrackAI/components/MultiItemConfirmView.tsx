@@ -13,7 +13,7 @@ import { ImageWithFallback } from './ImageWithFallback';
 import { StateView } from './StateView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TABULAR_NUMS, hapticSelection, hapticLight } from '../lib/motion';
-import type { FoodItem } from '../lib/nutritionLookup';
+import { consumedGrams, parseGramInput, withGramPortion, type FoodItem } from '../lib/nutritionLookup';
 import type { CachedMealPattern } from '../lib/mealCache';
 
 export type { FoodItem };
@@ -21,7 +21,9 @@ export type { FoodItem };
 interface MultiItemConfirmViewProps {
   onBack: () => void;
   onConfirm: (items: FoodItem[]) => void | Promise<void>;
-  initialItems: FoodItem[];
+  items: FoodItem[];
+  setItems: React.Dispatch<React.SetStateAction<FoodItem[]>>;
+  onDismissCache: () => void;
   capturedImage?: string;
   onAddItem?: () => void;
   onReplaceItem?: (itemId: string) => void;
@@ -33,21 +35,35 @@ type InputMode = 'serving' | 'grams';
 export function MultiItemConfirmView({
   onBack,
   onConfirm,
-  initialItems,
+  items,
+  setItems,
+  onDismissCache,
   capturedImage,
   onAddItem,
   onReplaceItem,
   cacheMatch,
 }: MultiItemConfirmViewProps) {
-  const [items, setItems] = useState<FoodItem[]>(initialItems);
-  const [showCache, setShowCache] = useState<boolean>(!!cacheMatch);
+  const [saving, setSaving] = useState(false);
+  const submitting = React.useRef(false);
+  const submit = async (selection: FoodItem[]) => {
+    if (submitting.current || !selection.length) return;
+    submitting.current = true;
+    setSaving(true);
+    try {
+      await onConfirm(selection);
+    } finally {
+      submitting.current = false;
+      setSaving(false);
+    }
+  };
   const [itemModes, setItemModes] = useState<Record<string, InputMode>>({});
   const [gramInputs, setGramInputs] = useState<Record<string, string>>({});
   const insets = useSafeAreaInsets();
 
-  React.useEffect(() => {
-    setItems(initialItems);
-  }, [initialItems]);
+  const invalidGrams = items.some(item =>
+    itemModes[item.id] === 'grams' && parseGramInput(gramInputs[item.id] ?? '') === null
+  );
+  const disabled = saving || invalidGrams || !items.length;
 
   const recalcFromWeight = (item: FoodItem, nextQty: number, nextUnitWeight = item.defaultWeight): FoodItem => {
     const totalGrams = nextUnitWeight * nextQty;
@@ -55,6 +71,7 @@ export function MultiItemConfirmView({
     const caloriesPerUnit = Math.round((nextUnitWeight / 100) * item.calories_per_100g);
     return {
       ...item,
+      enteredGrams: undefined,
       quantity: nextQty,
       defaultWeight: nextUnitWeight,
       calories,
@@ -81,25 +98,9 @@ export function MultiItemConfirmView({
 
   const handleGramChange = (id: string, rawText: string) => {
     setGramInputs((prev) => ({ ...prev, [id]: rawText }));
-    const grams = parseFloat(rawText);
-    if (!Number.isFinite(grams) || grams <= 0 || grams > 5000) return;
-
-    setItems((prevItems) =>
-      prevItems.map((item) => {
-        if (item.id !== id) return item;
-        const nextQty = Math.max(
-          0.1,
-          Math.round((grams / Math.max(1, item.defaultWeight)) * 10) / 10,
-        );
-        const calories = Math.round((grams / 100) * item.calories_per_100g);
-        return {
-          ...item,
-          quantity: nextQty,
-          calories,
-          unit: `${Math.round(grams)}g`,
-        };
-      }),
-    );
+    const grams = parseGramInput(rawText);
+    if (grams === null) return;
+    setItems(previous => previous.map(item => item.id === id ? withGramPortion(item, grams) : item));
   };
 
   const toggleItemMode = (item: FoodItem) => {
@@ -107,7 +108,7 @@ export function MultiItemConfirmView({
     const current = itemModes[item.id] ?? 'serving';
     const next: InputMode = current === 'serving' ? 'grams' : 'serving';
     if (next === 'grams') {
-      const totalG = Math.round(item.defaultWeight * item.quantity);
+      const totalG = consumedGrams(item);
       setGramInputs((prev) => ({ ...prev, [item.id]: String(totalG) }));
     }
     setItemModes((prev) => ({ ...prev, [item.id]: next }));
@@ -119,19 +120,19 @@ export function MultiItemConfirmView({
 
   const totalCalories = items.reduce((sum, item) => sum + item.calories, 0);
   const totalProtein = Math.round(
-    items.reduce((sum, i) => sum + ((i.defaultWeight * i.quantity) / 100) * i.protein_per_100g, 0),
+    items.reduce((sum, i) => sum + (consumedGrams(i) / 100) * i.protein_per_100g, 0),
   );
   const totalCarbs = Math.round(
-    items.reduce((sum, i) => sum + ((i.defaultWeight * i.quantity) / 100) * i.carbs_per_100g, 0),
+    items.reduce((sum, i) => sum + (consumedGrams(i) / 100) * i.carbs_per_100g, 0),
   );
   const totalFat = Math.round(
-    items.reduce((sum, i) => sum + ((i.defaultWeight * i.quantity) / 100) * i.fat_per_100g, 0),
+    items.reduce((sum, i) => sum + (consumedGrams(i) / 100) * i.fat_per_100g, 0),
   );
   const totalFiber = Math.round(
-    items.reduce((sum, i) => sum + ((i.defaultWeight * i.quantity) / 100) * (i.fiber_per_100g || 0), 0),
+    items.reduce((sum, i) => sum + (consumedGrams(i) / 100) * (i.fiber_per_100g || 0), 0),
   );
 
-  if (showCache && cacheMatch) {
+  if (cacheMatch) {
     const cachedCalories = cacheMatch.items.reduce((sum, item) => sum + item.calories, 0);
     return (
       <View className="flex-1 bg-black w-full justify-center items-center px-6">
@@ -164,14 +165,15 @@ export function MultiItemConfirmView({
           </View>
 
           <Pressable
-            onPress={() => onConfirm(cacheMatch.items)}
+            disabled={saving}
+            onPress={() => submit(cacheMatch.items)}
             style={({ pressed }) => [{ transform: [{ scale: pressed ? 0.95 : 1 }] }]}
             className="w-full bg-green-500 py-4 rounded-full items-center justify-center mb-3"
           >
             <Text className="text-black font-bold text-lg">Yes, save this!</Text>
           </Pressable>
 
-          <Pressable onPress={() => setShowCache(false)} className="py-3">
+          <Pressable disabled={saving} onPress={onDismissCache} className="py-3">
             <Text className="text-zinc-400 font-medium">Not quite →</Text>
           </Pressable>
         </Animated.View>
@@ -180,7 +182,7 @@ export function MultiItemConfirmView({
   }
 
   return (
-    <View className="flex-1 bg-black w-full">
+    <View pointerEvents={saving ? 'none' : 'auto'} className="flex-1 bg-black w-full">
       {/* Header */}
       <View
         className="p-4 flex-row items-center justify-between z-10 border-b border-zinc-900"
@@ -272,7 +274,7 @@ export function MultiItemConfirmView({
 
           {items.map((item) => {
             const mode = itemModes[item.id] ?? 'serving';
-            const totalGrams = Math.round(item.defaultWeight * item.quantity);
+            const totalGrams = consumedGrams(item);
             const unitLabel = item.servingUnit && item.servingUnit !== 'g' ? item.servingUnit : 'serving';
 
             return (
@@ -287,6 +289,7 @@ export function MultiItemConfirmView({
                 <View className="absolute top-4 right-4 flex-row gap-2 z-10">
                   {onReplaceItem && (
                     <Pressable
+                      disabled={invalidGrams}
                       onPress={() => {
                         hapticLight();
                         onReplaceItem(item.id);
@@ -364,7 +367,7 @@ export function MultiItemConfirmView({
                           <Feather name="minus" size={14} color={item.quantity <= 0.5 ? '#52525b' : 'white'} />
                         </Pressable>
                         <Text style={TABULAR_NUMS} className="text-base font-bold text-green-400 min-w-[30px] text-center">
-                          {item.quantity}
+                          {Number(item.quantity.toFixed(4))}
                         </Text>
                         <Pressable
                           onPress={() => handleQuantityChange(item.id, item.quantity + 0.5)}
@@ -408,6 +411,7 @@ export function MultiItemConfirmView({
 
         {/* Add Another Item Button */}
         <Pressable
+          disabled={invalidGrams}
           onPress={onAddItem}
           style={({ pressed }) => [{ transform: [{ scale: pressed ? 0.98 : 1 }] }]}
           className="w-full py-4 mb-4 border-2 border-dashed border-zinc-800 rounded-3xl items-center justify-center flex-row gap-2"
@@ -429,8 +433,8 @@ export function MultiItemConfirmView({
         }}
       >
         <Pressable
-          onPress={() => onConfirm(items)}
-          disabled={items.length === 0}
+          onPress={() => submit(items)}
+          disabled={disabled}
           style={({ pressed }) => [
             {
               transform: [{ scale: pressed ? 0.98 : 1 }],
@@ -442,15 +446,15 @@ export function MultiItemConfirmView({
             },
           ]}
           className={`w-full py-4 rounded-full items-center justify-center ${
-            items.length === 0 ? 'bg-zinc-900' : 'bg-green-500'
+            disabled ? 'bg-zinc-900' : 'bg-green-500'
           }`}
         >
           <Text
             className={`text-lg font-bold ${
-              items.length === 0 ? 'text-zinc-400' : 'text-black'
+              disabled ? 'text-zinc-400' : 'text-black'
             }`}
           >
-            Confirm Meal ({totalCalories} cal)
+            {saving ? 'Saving…' : invalidGrams ? 'Enter a weight above 0 and up to 5000 g' : `Confirm Meal (${totalCalories} cal)`}
           </Text>
         </Pressable>
       </View>

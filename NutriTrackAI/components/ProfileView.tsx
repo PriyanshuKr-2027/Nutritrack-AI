@@ -70,7 +70,7 @@ import { StateView } from "./StateView";
 const { height: SCREEN_HEIGHT } = Dimensions.get("window");
 
 interface ProfileViewProps {
-  onLogout?: () => void;
+  onLogout?: (deleted?: boolean) => void;
   onBack?: () => void;
 }
 
@@ -342,7 +342,7 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
                 method: 'POST',
               });
               if (error) throw error;
-              onLogout?.();
+              onLogout?.(true);
             } catch (err: any) {
               Alert.alert(
                 'Deletion Failed',
@@ -603,7 +603,7 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
 
           {/* Logout Button */}
           <Pressable
-            onPress={onLogout}
+            onPress={() => onLogout?.()}
             style={({ pressed }) => [{ opacity: pressed ? 0.7 : 1 }]}
             className="w-full bg-red-500/10 border border-red-500/30 py-4 rounded-2xl flex-row items-center justify-center gap-2 mb-8"
           >

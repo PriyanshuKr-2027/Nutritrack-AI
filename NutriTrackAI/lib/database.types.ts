@@ -547,6 +547,13 @@ export type Database = {
         Args: { p_food_id: string }
         Returns: undefined
       }
+      log_meal_once: {
+        Args: Database["public"]["Functions"]["log_meal_with_items"]["Args"] & {
+          p_user_id: string
+          p_mutation_id: string
+        }
+        Returns: string
+      }
       log_meal_with_items: {
         Args: {
           p_day_end: string

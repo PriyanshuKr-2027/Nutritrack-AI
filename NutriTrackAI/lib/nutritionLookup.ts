@@ -127,8 +127,9 @@ export function parsePortionHint(
       ? explicitQty
       : 0;
 
-  if (quantity <= 0 && raw) {
-    const qtyMatch = raw.match(/^(\d+(?:\.\d+)?)\s*(?!g\b|gm\b|gms\b|grams?\b|ml\b)/i);
+  const startsWithWeight = /^\d+(?:\.\d+)?\s*(?:g|gm|gms|grams?|ml)\b/i.test(raw);
+  if (quantity <= 0 && raw && !startsWithWeight) {
+    const qtyMatch = raw.match(/^(\d+(?:\.\d+)?)/);
     if (qtyMatch) {
       const parsed = parseFloat(qtyMatch[1]);
       if (Number.isFinite(parsed) && parsed > 0) quantity = parsed;
@@ -153,7 +154,7 @@ export function parsePortionHint(
   if (totalWeightG > 0) {
     return {
       quantity,
-      unitWeightG: Math.round((totalWeightG / quantity) * 10) / 10,
+      unitWeightG: totalWeightG / quantity,
     };
   }
 
@@ -180,7 +181,29 @@ export interface FoodItem {
   fiber_per_100g?: number;
   calories_per_100g: number;
   defaultWeight: number;   // g per 1 unit
+  enteredGrams?: number;
   food_source: 'ifct' | 'usda' | 'ai_generated' | 'openfoodfacts' | 'custom';
+}
+
+export function consumedGrams(item: FoodItem): number {
+  return item.enteredGrams ?? item.defaultWeight * item.quantity;
+}
+
+export function parseGramInput(text: string): number | null {
+  const value = text.trim().replace(',', '.');
+  if (!/^(?:\d+\.?\d*|\.\d+)$/.test(value)) return null;
+  const grams = Number(value);
+  return grams > 0 && grams <= 5000 ? grams : null;
+}
+
+export function withGramPortion(item: FoodItem, grams: number): FoodItem {
+  return {
+    ...item,
+    enteredGrams: grams,
+    quantity: grams / item.defaultWeight,
+    calories: Math.round((grams / 100) * item.calories_per_100g),
+    unit: `${grams}g`,
+  };
 }
 
 let idCounter = 0;

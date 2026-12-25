@@ -24,7 +24,7 @@ export async function lookupBarcode(barcode: string): Promise<ProductData | null
   try {
     const url = `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(
       clean,
-    )}.json?fields=product_name,product_name_en,brands,serving_size,nutriments`;
+    )}.json?fields=product_name,product_name_en,brands,serving_size,nutrition_data_per,nutriments`;
     const response = await fetch(url, {
       headers: { 'User-Agent': USER_AGENT },
       signal: controller.signal,
@@ -37,41 +37,33 @@ export async function lookupBarcode(barcode: string): Promise<ProductData | null
     const p = data.product;
     const n = p.nutriments || {};
 
-    const rawKcal =
-      n['energy-kcal_100g'] != null
-        ? Number(n['energy-kcal_100g'])
-        : n['energy-kcal'] != null
-        ? Number(n['energy-kcal'])
-        : n['energy-kj_100g'] != null
-        ? Number(n['energy-kj_100g']) / 4.184
-        : n['energy-kj'] != null
-        ? Number(n['energy-kj']) / 4.184
-        : 0;
-
-    const sodiumMg =
-      n['sodium_100g'] != null
-        ? Number(n['sodium_100g']) * 1000
-        : n['sodium'] != null
-        ? Number(n['sodium']) * 1000
-        : n['salt_100g'] != null
-        ? Number(n['salt_100g']) * 400
-        : n['salt'] != null
-        ? Number(n['salt']) * 400
-        : 0;
-
-    const name =
-      (p.product_name || p.product_name_en || p.brands || '').trim() ||
-      'Unknown Product';
-
+    // Accept a single gram amount or a household measure with a gram equivalent.
+    // A volume, count or multipack alone does not establish a serving mass.
+    const serving = String(p.serving_size ?? '').trim().replace(',', '.');
+    const portion = serving.match(/^(?:\d+(?:\.\d+)?\s+)?[a-z ]+\s*\(([^()]+)\)$/i);
+    const match = (portion?.[1] ?? serving).trim().match(/^(\d+(?:\.\d+)?)\s*(?:g|grams?|gm|gms)$/i);
+    const grams = Number(match?.[1]);
+    const mass = Number.isFinite(grams) && grams > 0 ? grams : 100;
+    const scale = mass / 100;
+    const perServing = (key: string): number | undefined => {
+      if (n[key + '_100g'] != null) return Number(n[key + '_100g']) * scale;
+      if (n[key + '_serving'] != null && grams > 0) return Number(n[key + '_serving']);
+      if (n[key] == null || (p.nutrition_data_per === 'serving' && !(grams > 0))) return undefined;
+      return Number(n[key]) * (p.nutrition_data_per === 'serving' ? 1 : scale);
+    };
+    const display = (value = 0) =>
+      String(Number.isFinite(value) ? Math.max(0, Number(value.toFixed(6))) : 0);
+    const kcal = perServing('energy-kcal') ?? (perServing('energy-kj') ?? perServing('energy') ?? 0) / 4.184;
+    const sodium = perServing('sodium');
     return {
-      productName: name,
-      servingSize: (p.serving_size || '100g').trim(),
-      calories: String(Math.max(0, Math.round(Number.isFinite(rawKcal) ? rawKcal : 0))),
-      protein: String(Math.max(0, Number(n['proteins_100g'] ?? n['proteins'] ?? 0) || 0)),
-      carbs: String(Math.max(0, Number(n['carbohydrates_100g'] ?? n['carbohydrates'] ?? 0) || 0)),
-      fat: String(Math.max(0, Number(n['fat_100g'] ?? n['fat'] ?? 0) || 0)),
-      sodium: String(Math.max(0, Math.round(Number.isFinite(sodiumMg) ? sodiumMg : 0))),
-      sugar: String(Math.max(0, Number(n['sugars_100g'] ?? n['sugars'] ?? 0) || 0)),
+      productName: (p.product_name || p.product_name_en || p.brands || '').trim() || 'Unknown Product',
+      servingSize: `${mass}g`,
+      calories: display(kcal),
+      protein: display(perServing('proteins')),
+      carbs: display(perServing('carbohydrates')),
+      fat: display(perServing('fat')),
+      sodium: display(sodium == null ? (perServing('salt') ?? 0) * 400 : sodium * 1000),
+      sugar: display(perServing('sugars')),
     };
   } catch (err: any) {
     if (err?.name === 'AbortError') {

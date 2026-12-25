@@ -250,7 +250,7 @@ export function DashboardView({
                 <Feather name={isConnected ? "upload-cloud" : "wifi-off"} size={16} color="#fbbf24" />
                 <Text className="text-xs text-amber-300 font-medium flex-1">
                   {pendingOfflineCount > 0
-                    ? `${pendingOfflineCount} meal${pendingOfflineCount > 1 ? "s" : ""} queued offline`
+                    ? `${pendingOfflineCount} meal${pendingOfflineCount > 1 ? "s" : ""} pending sync`
                     : "Offline mode — meals will queue locally"}
                 </Text>
               </View>
@@ -259,7 +259,7 @@ export function DashboardView({
                   onPress={onSyncPending}
                   className="bg-amber-400 px-3 py-1 rounded-full"
                 >
-                  <Text className="text-black text-xs font-bold">Sync</Text>
+                  <Text className="text-black text-xs font-bold">Sync / review</Text>
                 </Pressable>
               )}
             </View>

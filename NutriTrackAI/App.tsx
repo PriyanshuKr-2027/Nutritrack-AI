@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, ActivityIndicator, StatusBar } from 'react-native';
+import { Alert, Platform, View, Text, ActivityIndicator, StatusBar } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -48,7 +48,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { MedicalDisclaimerModal } from './components/MedicalDisclaimerModal';
 import { syncMealPatterns, checkMealCache, clearMealCache } from './lib/mealCache';
 import type { NutritionPlan } from './lib/nutritionCalc';
-import { createUniqueFoodId, getFoodImage } from './lib/nutritionLookup';
+import { consumedGrams, createUniqueFoodId, getFoodImage } from './lib/nutritionLookup';
 import type { FoodItem } from './lib/nutritionLookup';
 import type { LabelData, MealType } from './lib/types';
 import { hasAcceptedDisclaimer, setDisclaimerAccepted } from './lib/compliance';
@@ -276,7 +276,7 @@ function AppShell() {
       ]);
 
       if (queued) {
-        toastRef.current?.show('Saved offline — will sync when back online');
+        toastRef.current?.show('Saved on device. Check pending meals on the dashboard.');
       } else {
         syncMealPatterns(user.id).catch(() => {});
       }
@@ -287,10 +287,7 @@ function AppShell() {
       nav.setCurrentFlow(null);
     } catch (err: any) {
       console.error('Error logging food:', err);
-      toastRef.current?.show(
-        err?.message || 'Failed to save meal',
-        () => handleLogFood(entry),
-      );
+      toastRef.current?.show(err?.message || 'Failed to save meal');
     }
   };
 
@@ -306,12 +303,12 @@ function AppShell() {
           : 'photo';
 
       const payload: QueuedMealItem[] = confirmedItems.map((item) => {
-        const sw = item.defaultWeight * item.quantity;
+        const sw = consumedGrams(item);
         return {
           food_name: item.name,
           food_source: item.food_source ?? 'ai_generated',
           quantity: item.quantity,
-          weight_g: Math.round(sw * 10) / 10,
+          weight_g: sw,
           calories: item.calories,
           protein_g: Math.round((sw / 100) * item.protein_per_100g * 10) / 10,
           carbs_g: Math.round((sw / 100) * item.carbs_per_100g * 10) / 10,
@@ -322,7 +319,7 @@ function AppShell() {
 
       const { queued } = await logger.persistMealWithOfflineFallback(mealType, source, payload);
       if (queued) {
-        toastRef.current?.show('Saved offline — will sync when back online');
+        toastRef.current?.show('Saved on device. Check pending meals on the dashboard.');
       } else {
         syncMealPatterns(user.id).catch(() => {});
       }
@@ -352,16 +349,13 @@ function AppShell() {
         },
         ingredients: confirmedItems.map((i) => ({
           name: i.name,
-          amount: `${Math.round(i.defaultWeight * i.quantity)}g`,
+          amount: `${consumedGrams(i)}g`,
         })),
       });
       nav.setCurrentView('finalResults');
     } catch (err: any) {
       console.error('Error saving meal:', err);
-      toastRef.current?.show(
-        err?.message || 'Failed to save meal',
-        () => handleConfirmMeal(confirmedItems),
-      );
+      toastRef.current?.show(err?.message || 'Failed to save meal');
     }
   };
 
@@ -414,7 +408,7 @@ function AppShell() {
       );
 
       if (queued) {
-        toastRef.current?.show('Saved offline — will sync when back online');
+        toastRef.current?.show('Saved on device. Check pending meals on the dashboard.');
       } else {
         syncMealPatterns(user.id).catch(() => {});
       }
@@ -448,14 +442,38 @@ function AppShell() {
     }
   };
 
-  const handleLogout = async () => {
+  const handleLogout = async (deleted = false) => {
+    if (!deleted) {
+      try {
+        const pending = await logger.refreshPendingCount();
+        if (pending.length) {
+          const message = `${pending.length} pending meal(s) will stay on this device for your next sign-in.`;
+          if (Platform.OS === 'web') {
+            if (window.confirm(`${message} Log out?`)) await finishLogout();
+            return;
+          }
+          Alert.alert('Pending meals', message, [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Sync now', onPress: logger.reviewPendingMeals },
+            { text: 'Log out', onPress: () => finishLogout() },
+          ]);
+          return;
+        }
+      } catch {
+        toastRef.current?.show('Could not check pending meals. Local meals will be retained.');
+      }
+    }
+    await finishLogout(deleted);
+  };
+
+  const finishLogout = async (deleted = false) => {
     const uid = user?.id;
     try {
       await supabase.auth.signOut();
     } finally {
       await clearPersistedQueryCache();
       await clearMealCache(uid);
-      await clearOfflineQueue(uid);
+      if (deleted && uid) await clearOfflineQueue(uid);
       await scheduleRemindersFromPrefs({
         dailyReminders: false,
         mealAlerts: false,
@@ -555,7 +573,7 @@ function AppShell() {
         {nav.currentView === 'dashboard' && (
           <DashboardView
             pendingOfflineCount={logger.pendingCount}
-            onSyncPending={() => logger.syncPendingMeals()}
+            onSyncPending={logger.reviewPendingMeals}
             onCopyYesterdayMeal={handleCopyYesterdayMeal}
             onOpenSearch={() => {
               nav.setIsAddingToMultiConfirm(false);
@@ -724,7 +742,9 @@ function AppShell() {
 
         {nav.currentView === 'multiConfirm' && (
           <MultiItemConfirmView
-            initialItems={nav.detectedFoods}
+            items={nav.detectedFoods}
+            setItems={nav.setDetectedFoods}
+            onDismissCache={() => nav.setCurrentCacheMatch(null)}
             capturedImage={nav.capturedImageUri ?? undefined}
             cacheMatch={nav.currentCacheMatch}
             onBack={() => {
@@ -750,15 +770,7 @@ function AppShell() {
         {nav.currentView === 'finalResults' && nav.finalResultData && (
           <FinalResultsView
             data={nav.finalResultData}
-            onBack={() => {
-              if (nav.currentFlow === 'camera' || nav.currentFlow === 'voice' || nav.currentFlow === 'manual') {
-                nav.setCurrentView('multiConfirm');
-              } else if (nav.currentFlow === 'label') {
-                nav.setCurrentView('labelResult');
-              } else {
-                nav.setCurrentView('dashboard');
-              }
-            }}
+            onBack={nav.resetToDashboard}
             onDone={nav.resetToDashboard}
           />
         )}

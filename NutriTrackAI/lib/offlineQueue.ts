@@ -40,6 +40,9 @@ export interface QueuedMealEntry {
   label: QueuedLabelPayload | null;
   queuedAt: string;
   retryCount: number;
+  rejected?: boolean;
+  // Older clients may already have sent this entry without a server receipt.
+  receiptEnabled?: boolean;
 }
 
 const QUEUE_KEY_PREFIX = 'pending_meals_queue:';
@@ -63,86 +66,79 @@ export function isLikelyNetworkError(err: unknown): boolean {
 
 export async function getQueuedMeals(userId: string): Promise<QueuedMealEntry[]> {
   if (!userId) return [];
-  try {
-    const raw = await AsyncStorage.getItem(getOfflineQueueKey(userId));
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
+  const raw = await AsyncStorage.getItem(getOfflineQueueKey(userId));
+  if (raw === null) return [];
+  const parsed = JSON.parse(raw);
+  if (!Array.isArray(parsed) || parsed.some(item => item?.userId !== userId || !item.clientMutationId)) {
+    throw new Error('Could not read saved meals. Local data has been preserved.');
   }
+  return parsed;
 }
 
-export async function enqueueOfflineMeal(
-  entry: Omit<QueuedMealEntry, 'queuedAt' | 'retryCount'>,
-): Promise<QueuedMealEntry[]> {
-  if (!entry.userId) return [];
-  const existing = await getQueuedMeals(entry.userId);
-  if (existing.some((q) => q.clientMutationId === entry.clientMutationId)) {
-    return existing;
-  }
-
-  const next: QueuedMealEntry[] = [
-    ...existing,
-    {
-      ...entry,
-      queuedAt: new Date().toISOString(),
-      retryCount: 0,
-    },
-  ];
-  await AsyncStorage.setItem(getOfflineQueueKey(entry.userId), JSON.stringify(next));
-  return next;
+// Only serialize storage changes. Network requests must never block a new enqueue.
+let writes = Promise.resolve();
+function serialize<T>(operation: () => Promise<T>): Promise<T> {
+  const result = writes.then(operation);
+  writes = result.then(() => undefined, () => undefined);
+  return result;
 }
 
-export async function removeQueuedMeal(userId: string, clientMutationId: string): Promise<QueuedMealEntry[]> {
-  if (!userId) return [];
-  const existing = await getQueuedMeals(userId);
-  const next = existing.filter((q) => q.clientMutationId !== clientMutationId);
-  await AsyncStorage.setItem(getOfflineQueueKey(userId), JSON.stringify(next));
-  return next;
+function updateQueue(userId: string, change: (queue: QueuedMealEntry[]) => QueuedMealEntry[]) {
+  return serialize(async () => {
+    const queue = await getQueuedMeals(userId);
+    const next = change(queue);
+    if (next !== queue) {
+      await AsyncStorage.setItem(getOfflineQueueKey(userId), JSON.stringify(next));
+    }
+    return next;
+  });
 }
 
-export async function clearOfflineQueue(userId?: string): Promise<void> {
-  if (userId) {
-    await AsyncStorage.removeItem(getOfflineQueueKey(userId));
-    return;
-  }
-  const allKeys = await AsyncStorage.getAllKeys();
-  const queueKeys = allKeys.filter((k) => k.startsWith(QUEUE_KEY_PREFIX));
-  if (queueKeys.length > 0) {
-    await AsyncStorage.multiRemove(queueKeys);
-  }
+export function enqueueOfflineMeal(entry: Omit<QueuedMealEntry, 'queuedAt' | 'retryCount'>) {
+  return updateQueue(entry.userId, queue => {
+    if (queue.some(item => item.clientMutationId === entry.clientMutationId)) return queue;
+    return [...queue, {
+      ...entry, queuedAt: new Date().toISOString(), retryCount: 0, receiptEnabled: true,
+    }];
+  });
+}
+
+export function removeQueuedMeal(userId: string, clientMutationId: string) {
+  return updateQueue(userId, queue => queue.filter(item => item.clientMutationId !== clientMutationId));
+}
+
+export function clearOfflineQueue(userId?: string) {
+  return serialize(async () => {
+    if (userId) return AsyncStorage.removeItem(getOfflineQueueKey(userId));
+    const keys = await AsyncStorage.getAllKeys();
+    const queueKeys = keys.filter(key => key.startsWith(QUEUE_KEY_PREFIX));
+    if (queueKeys.length) await AsyncStorage.multiRemove(queueKeys);
+  });
 }
 
 export async function flushOfflineQueue(
   userId: string,
   executor: (entry: QueuedMealEntry) => Promise<void>,
+  retryId?: string,
 ): Promise<{ synced: number; remaining: number }> {
-  if (!userId) return { synced: 0, remaining: 0 };
   const queue = await getQueuedMeals(userId);
-  if (queue.length === 0) return { synced: 0, remaining: 0 };
-
   let synced = 0;
-  const remaining: QueuedMealEntry[] = [];
-
-  for (let i = 0; i < queue.length; i++) {
-    const item = queue[i];
+  for (const item of queue) {
+    if (retryId ? retryId !== item.clientMutationId : item.rejected || !item.receiptEnabled) continue;
     try {
       await executor(item);
-      synced += 1;
-    } catch (err) {
-      if (isLikelyNetworkError(err)) {
-        // Stop draining further items while still offline; increment retryCount on stalled head.
-        remaining.push({ ...item, retryCount: item.retryCount + 1 }, ...queue.slice(i + 1));
-        break;
-      }
-      // Permanent validation/server rejection: drop after 3 failed attempts to avoid endless poisoning.
-      if (item.retryCount + 1 < 3) {
-        remaining.push({ ...item, retryCount: item.retryCount + 1 });
-      }
+    } catch (error) {
+      const offline = isLikelyNetworkError(error);
+      await updateQueue(userId, current => current.map(entry =>
+        entry.clientMutationId === item.clientMutationId
+          ? { ...entry, retryCount: entry.retryCount + 1, rejected: !offline, receiptEnabled: true }
+          : entry
+      ));
+      if (offline) break;
+      continue;
     }
+    await removeQueuedMeal(userId, item.clientMutationId);
+    synced++;
   }
-
-  await AsyncStorage.setItem(getOfflineQueueKey(userId), JSON.stringify(remaining));
-  return { synced, remaining: remaining.length };
+  return { synced, remaining: (await getQueuedMeals(userId)).length };
 }

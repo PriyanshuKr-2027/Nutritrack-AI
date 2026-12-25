@@ -2,7 +2,7 @@
 // Meal persistence hook supporting fiber/sugar/sodium, offline queueing, and background reconnect sync.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { Alert, AppState, Platform } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from './supabase';
 import { getLocalDateString, getLocalDayRangeUtc } from './dateUtils';
@@ -12,7 +12,7 @@ import {
   enqueueOfflineMeal,
   flushOfflineQueue,
   getQueuedMeals,
-  isLikelyNetworkError,
+  removeQueuedMeal,
   type QueuedLabelPayload,
   type QueuedMealEntry,
   type QueuedMealItem,
@@ -20,17 +20,10 @@ import {
 import { invalidateMealQueries, queryKeys } from './queryKeys';
 import { useNetInfo } from './useNetInfo';
 
-export async function executeMealPersist(entry: {
-  userId: string;
-  mealType: string;
-  loggedAt: string;
-  dayStart: string;
-  dayEnd: string;
-  detectionSource: 'manual' | 'photo' | 'voice' | 'label';
-  items: QueuedMealItem[];
-  label?: QueuedLabelPayload | null;
-}): Promise<void> {
-  const { error: rpcError } = await supabase.rpc('log_meal_with_items', {
+export async function executeMealPersist(entry: QueuedMealEntry): Promise<void> {
+  const { error } = await supabase.rpc('log_meal_once', {
+    p_user_id: entry.userId,
+    p_mutation_id: entry.clientMutationId,
     p_meal_type: entry.mealType,
     p_logged_at: entry.loggedAt,
     p_day_start: entry.dayStart,
@@ -40,81 +33,7 @@ export async function executeMealPersist(entry: {
     p_label: (entry.label ?? null) as any,
   });
 
-  if (!rpcError) return;
-  if (rpcError.code !== 'PGRST202') throw rpcError;
-
-  let { data: meal, error: mealError } = await supabase
-    .from('meals')
-    .select('id')
-    .eq('user_id', entry.userId)
-    .gte('logged_at', entry.dayStart)
-    .lte('logged_at', entry.dayEnd)
-    .eq('meal_type', entry.mealType)
-    .order('logged_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (mealError && mealError.code !== 'PGRST116') throw mealError;
-
-  if (!meal) {
-    const { data: newMeal, error: insertMealErr } = await supabase
-      .from('meals')
-      .insert({
-        user_id: entry.userId,
-        logged_at: entry.loggedAt,
-        meal_type: entry.mealType,
-        detection_source: entry.detectionSource,
-      })
-      .select('id')
-      .single();
-    if (insertMealErr) throw insertMealErr;
-    meal = newMeal;
-  }
-
-  const insertedItemsPayload = entry.items.map((i) => ({ ...i, meal_id: meal!.id }));
-  const { data: insertedItems, error: itemsErr } = await supabase
-    .from('meal_items')
-    .insert(insertedItemsPayload)
-    .select('id');
-  if (itemsErr) throw itemsErr;
-
-  if (entry.label && insertedItems && insertedItems[0]) {
-    const { error: lnErr } = await supabase.from('label_nutrients').insert({
-      meal_item_id: insertedItems[0].id,
-      ...entry.label,
-    });
-    if (lnErr) throw lnErr;
-  }
-
-  const { data: allItems } = await supabase
-    .from('meal_items')
-    .select('calories, protein_g, carbs_g, fat_g, fiber_g')
-    .eq('meal_id', meal.id);
-
-  if (allItems) {
-    const totals = allItems.reduce(
-      (acc, curr: any) => {
-        acc.cal += Number(curr.calories || 0);
-        acc.p += Number(curr.protein_g || 0);
-        acc.c += Number(curr.carbs_g || 0);
-        acc.f += Number(curr.fat_g || 0);
-        acc.fib += Number(curr.fiber_g || 0);
-        return acc;
-      },
-      { cal: 0, p: 0, c: 0, f: 0, fib: 0 },
-    );
-
-    await supabase
-      .from('meals')
-      .update({
-        total_calories: Math.round(totals.cal),
-        total_protein_g: Math.round(totals.p * 10) / 10,
-        total_carbs_g: Math.round(totals.c * 10) / 10,
-        total_fat_g: Math.round(totals.f * 10) / 10,
-        total_fiber_g: Math.round(totals.fib * 10) / 10,
-      })
-      .eq('id', meal.id);
-  }
+  if (error) throw error;
 }
 
 export function useMealLogger(
@@ -124,42 +43,81 @@ export function useMealLogger(
   const queryClient = useQueryClient();
   const { isConnected } = useNetInfo();
   const [pendingCount, setPendingCount] = useState(0);
-  const syncingRef = useRef(false);
+  const syncTail = useRef(Promise.resolve());
+  const submitting = useRef(false);
 
   const refreshPendingCount = useCallback(async () => {
-    if (!userId) {
-      setPendingCount(0);
-      return;
-    }
-    const items = await getQueuedMeals(userId);
+    const items = userId ? await getQueuedMeals(userId) : [];
     setPendingCount(items.length);
+    return items;
   }, [userId]);
 
-  const syncPendingMeals = useCallback(async (): Promise<{ synced: number; remaining: number }> => {
-    if (!userId || syncingRef.current) return { synced: 0, remaining: pendingCount };
-    syncingRef.current = true;
-    try {
-      const result = await flushOfflineQueue(userId, executeMealPersist);
+  const storageError = useCallback(() => {
+    onSyncNotice?.('Could not access pending meals. Check device storage and retry.');
+  }, [onSyncNotice]);
+
+  const syncPendingMeals = useCallback((retryId?: string) => {
+    const run = syncTail.current.then(async () => {
+      if (!userId) return;
+      const result = await flushOfflineQueue(userId, executeMealPersist, retryId);
       setPendingCount(result.remaining);
-      if (result.synced > 0) {
+      if (result.synced) {
         await invalidateMealQueries(queryClient);
-        onSyncNotice?.(
-          `Synced ${result.synced} offline meal${result.synced > 1 ? 's' : ''}`,
-        );
+        if (!retryId) onSyncNotice?.(`Synced ${result.synced} pending meal(s)`);
       }
-      return result;
-    } finally {
-      syncingRef.current = false;
+    });
+    syncTail.current = run.catch(storageError);
+    return syncTail.current;
+  }, [userId, queryClient, onSyncNotice, storageError]);
+
+  const reviewPendingMeals = async () => {
+    if (!userId) return;
+    try {
+      await syncPendingMeals();
+      const pending = await refreshPendingCount();
+      const item = pending.find(entry => entry.rejected || !entry.receiptEnabled);
+      if (!item) {
+        if (pending.length) onSyncNotice?.('Still waiting to sync. Check your connection.');
+        return;
+      }
+      const details = item.items.map(food => food.food_name).join(', ');
+      const reason = item.receiptEnabled
+        ? 'Sync failed. Retry or discard this local copy.'
+        : 'This older entry may already be in History. Check before retrying to avoid a duplicate.';
+      const message = `${new Date(item.loggedAt).toLocaleString()} · ${details}\n${reason}`;
+      const retry = async () => {
+        await syncPendingMeals(item.clientMutationId);
+        const remaining = await refreshPendingCount();
+        onSyncNotice?.(remaining.some(entry => entry.clientMutationId === item.clientMutationId)
+          ? 'Meal is still pending.' : 'Meal synced.');
+      };
+      const discard = async () => {
+        await removeQueuedMeal(userId, item.clientMutationId);
+        await refreshPendingCount();
+        await invalidateMealQueries(queryClient);
+      };
+      if (Platform.OS === 'web') {
+        if (window.confirm(`${message}\nRetry this meal?`)) await retry();
+        else if (window.confirm('Discard this local copy? Cancel to keep it.')) await discard();
+        return;
+      }
+      Alert.alert('Review pending meal', message, [
+        { text: 'Keep', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: () => discard().catch(storageError) },
+        { text: 'Retry', onPress: () => retry().catch(storageError) },
+      ]);
+    } catch {
+      storageError();
     }
-  }, [userId, pendingCount, queryClient, onSyncNotice]);
+  };
 
   useEffect(() => {
-    refreshPendingCount();
-  }, [refreshPendingCount]);
+    refreshPendingCount().catch(storageError);
+  }, [refreshPendingCount, storageError]);
 
   useEffect(() => {
     if (userId && isConnected) {
-      syncPendingMeals().catch(() => {});
+      void syncPendingMeals();
     }
   }, [userId, isConnected, syncPendingMeals]);
 
@@ -167,7 +125,7 @@ export function useMealLogger(
     if (!userId) return;
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active' && isConnected) {
-        syncPendingMeals().catch(() => {});
+        void syncPendingMeals();
       }
     });
     return () => sub.remove();
@@ -243,34 +201,32 @@ export function useMealLogger(
         retryCount: 0,
       };
 
-      if (!isConnected) {
+      if (submitting.current) throw new Error('A meal is already being saved.');
+      submitting.current = true;
+      try {
+        // Persist before sending so a crash after commit replays the same ID.
         const next = await enqueueOfflineMeal(entry);
         setPendingCount(next.length);
+        if (isConnected) {
+          await syncPendingMeals(entry.clientMutationId);
+          const pending = await refreshPendingCount().catch(() => next);
+          if (!pending.some(item => item.clientMutationId === entry.clientMutationId)) {
+            return { queued: false };
+          }
+        }
         applyOptimisticDashboardUpdate(entry);
         return { queued: true };
-      }
-
-      try {
-        await executeMealPersist(entry);
-        await invalidateMealQueries(queryClient);
-        return { queued: false };
-      } catch (err) {
-        if (isLikelyNetworkError(err)) {
-          const next = await enqueueOfflineMeal(entry);
-          setPendingCount(next.length);
-          applyOptimisticDashboardUpdate(entry);
-          return { queued: true };
-        }
-        throw err;
+      } finally {
+        submitting.current = false;
       }
     },
-    [userId, isConnected, queryClient, applyOptimisticDashboardUpdate],
+    [userId, isConnected, syncPendingMeals, refreshPendingCount, applyOptimisticDashboardUpdate],
   );
 
   return {
     pendingCount,
     isConnected,
-    syncPendingMeals,
+    reviewPendingMeals,
     refreshPendingCount,
     persistMealWithOfflineFallback,
   };
