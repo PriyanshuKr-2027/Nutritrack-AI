@@ -26,6 +26,7 @@ import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase, useSession } from "../lib/supabase";
 import {
   getLocalDateKeyFromIso,
+  getLocalDayRangeUtc,
   getLocalDateString,
   shiftLocalDate,
   formatDisplayDate,
@@ -114,7 +115,20 @@ export function HistoryView({
   }, [showOptions]);
 
   const { user } = useSession();
-  const PAGE_SIZE = 20;
+  const today = getLocalDateString();
+  const custom = dateRange === "Custom";
+  const start = dateRange === "Last 7 Days" ? shiftLocalDate(today, -6)
+    : dateRange === "Last 30 Days" ? shiftLocalDate(today, -29)
+    : custom && isValidLocalDateString(customStartDate.trim()) ? customStartDate.trim() : null;
+  const end = custom
+    ? (isValidLocalDateString(customEndDate.trim()) ? customEndDate.trim() : null)
+    : start ? today : null;
+  const filters = {
+    p_type: selectedMealType === "All" ? null : selectedMealType.toLowerCase(),
+    p_search: searchQuery.trim(),
+    p_start: start ? getLocalDayRangeUtc(start).startIso : null,
+    p_end: end ? getLocalDayRangeUtc(end).endIso : null,
+  };
 
   const {
     data,
@@ -126,29 +140,21 @@ export function HistoryView({
     refetch,
     isRefetching,
   } = useInfiniteQuery({
-    queryKey: queryKeys.history(user?.id),
-    initialPageParam: 0,
-    queryFn: async ({ pageParam = 0 }: { pageParam: number }) => {
-      if (!user) return [];
-      const { data: meals, error } = await supabase
-        .from("meals")
-        .select(`
-          id, meal_type, logged_at, total_calories,
-          meal_items(id, food_name, calories)
-        `)
-        .eq("user_id", user.id)
-        .order("logged_at", { ascending: false })
-        .range(pageParam, pageParam + PAGE_SIZE - 1);
-
-      if (error) {
-        console.error("Error fetching history meals:", error);
-        throw error;
-      }
-      return meals || [];
+    queryKey: [...queryKeys.history(user?.id), filters],
+    initialPageParam: null as { id: string; logged_at: string } | null,
+    queryFn: async ({ pageParam, signal }) => {
+      const { data, error } = await supabase.rpc("meal_history_page", {
+        ...filters,
+        p_before: pageParam?.logged_at ?? null,
+        p_before_id: pageParam?.id ?? null,
+      }).abortSignal(signal);
+      if (error) throw error;
+      return data ?? [];
     },
-    getNextPageParam: (lastPage: any[], allPages: any[][]) => {
-      if (!lastPage || lastPage.length < PAGE_SIZE) return undefined;
-      return allPages.length * PAGE_SIZE;
+    getNextPageParam: page => {
+      if (page.length < 20) return undefined;
+      const { id, logged_at } = page[page.length - 1];
+      return { id, logged_at };
     },
     enabled: !!user,
   });
@@ -181,7 +187,7 @@ export function HistoryView({
     );
   };
 
-  const parsedHistory = useMemo(() => {
+  const filteredHistory = useMemo(() => {
     if (!data) return [];
 
     const allMeals = data.pages.flat();
@@ -234,62 +240,6 @@ export function HistoryView({
       return b.items[0].timestampRaw! - a.items[0].timestampRaw!;
     });
   }, [data]);
-
-  // Filter Logic (case-insensitive meal type + complete date range filtering)
-  const filteredHistory = useMemo(() => {
-    const todayStr = getLocalDateString();
-    const sevenDaysStart = shiftLocalDate(todayStr, -6);
-    const thirtyDaysStart = shiftLocalDate(todayStr, -29);
-    const startTrim = customStartDate.trim();
-    const endTrim = customEndDate.trim();
-    const validStart = isValidLocalDateString(startTrim) ? startTrim : null;
-    const validEnd = isValidLocalDateString(endTrim) ? endTrim : null;
-
-    return parsedHistory.map((day) => {
-      const items = day.items.filter((item) => {
-        const matchesMealType =
-          selectedMealType === "All" ||
-          item.mealType.toLowerCase() === selectedMealType.toLowerCase();
-
-        const matchesSearch =
-          searchQuery.trim() === "" ||
-          item.name.toLowerCase().includes(searchQuery.toLowerCase().trim());
-
-        return matchesMealType && matchesSearch;
-      });
-
-      const key = day.fullDate || "";
-      let includeDay = true;
-      if (dateRange === "Last 7 Days" && key) {
-        includeDay = key >= sevenDaysStart && key <= todayStr;
-      } else if (dateRange === "Last 30 Days" && key) {
-        includeDay = key >= thirtyDaysStart && key <= todayStr;
-      } else if (dateRange === "Custom" && key) {
-        if (validStart && key < validStart) includeDay = false;
-        if (validEnd && key > validEnd) includeDay = false;
-      }
-
-      if (!includeDay || items.length === 0) return null;
-
-      const totalCalories = items.reduce(
-        (sum, item) => sum + item.calories,
-        0
-      );
-
-      return {
-        ...day,
-        items,
-        totalCalories,
-      };
-    }).filter(Boolean) as DailyHistory[];
-  }, [
-    parsedHistory,
-    selectedMealType,
-    dateRange,
-    searchQuery,
-    customStartDate,
-    customEndDate,
-  ]);
 
   const hasHistory = filteredHistory.length > 0;
 

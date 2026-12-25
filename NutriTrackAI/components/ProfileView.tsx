@@ -1,3 +1,5 @@
+import { File, Paths } from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
 import React, { useState } from "react";
 import {
   View,
@@ -11,7 +13,6 @@ import {
   ActivityIndicator,
   Alert,
   Linking,
-  Share,
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
@@ -302,24 +303,29 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
     if (!user || isExporting) return;
     setIsExporting(true);
     try {
-      const [{ data: prof }, { data: meals }, { data: customFoods }] = await Promise.all([
-        supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
-        supabase.from('meals').select('*, meal_items(*, label_nutrients(*))').eq('user_id', user.id),
-        supabase.from('custom_foods').select('*').eq('user_id', user.id),
-      ]);
-
-      const exportPayload = {
-        profile: prof,
-        meals: meals || [],
-        custom_foods: customFoods || [],
-        exported_at: new Date().toISOString(),
-      };
-      await Share.share({
-        title: 'NutriTrack AI Data Export',
-        message: JSON.stringify(exportPayload, null, 2),
-      });
+      const { data, error } = await supabase.rpc('export_nutrition_data', {});
+      if (error) throw error;
+      if (!data) throw new Error('No profile was available for export.');
+      const json = JSON.stringify(data, null, 2);
+      const name = `nutritrack-${Date.now()}.json`;
+      if (Platform.OS === 'web') {
+        const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } else {
+        if (!await Sharing.isAvailableAsync()) throw new Error('File sharing is unavailable.');
+        const file = new File(Paths.cache, name);
+        file.create();
+        file.write(json);
+        await Sharing.shareAsync(file.uri, { mimeType: 'application/json', UTI: 'public.json' });
+      }
     } catch (err: any) {
-      Alert.alert('Export Failed', err?.message || 'Could not export your data.');
+      const message = err?.message || 'Could not export your data.';
+      if (Platform.OS === 'web') window.alert(message);
+      else Alert.alert('Export Failed', message);
     } finally {
       setIsExporting(false);
     }

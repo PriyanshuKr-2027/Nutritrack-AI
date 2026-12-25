@@ -1,3 +1,4 @@
+import { PasswordRecovery, usePasswordRecovery } from './components/PasswordRecovery';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Platform, View, Text, ActivityIndicator, StatusBar } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -95,6 +96,7 @@ function foodItemDataToFoodItem(data: FoodItemData): FoodItem {
 }
 
 function AppShell() {
+  const recovery = usePasswordRecovery();
   const { session, user, loading } = useSession();
   const toastRef = useRef<ErrorToastRef>(null);
 
@@ -309,6 +311,8 @@ function AppShell() {
           food_source: item.food_source ?? 'ai_generated',
           quantity: item.quantity,
           weight_g: sw,
+          sugar_g: item.sugar_per_100g == null ? null : sw / 100 * item.sugar_per_100g,
+          sodium_mg: item.sodium_mg_per_100g == null ? null : sw / 100 * item.sodium_mg_per_100g,
           calories: item.calories,
           protein_g: Math.round((sw / 100) * item.protein_per_100g * 10) / 10,
           carbs_g: Math.round((sw / 100) * item.carbs_per_100g * 10) / 10,
@@ -514,6 +518,8 @@ function AppShell() {
     );
   }
 
+  if (recovery.state) return <PasswordRecovery {...recovery} />;
+
   if (!session) {
     return (
       <>
@@ -646,6 +652,7 @@ function AppShell() {
 
               if (data.length > 1) {
                 nav.setDetectedFoods(data.map(foodItemDataToFoodItem));
+                nav.setDetectedMealType('snack');
                 nav.setCurrentCacheMatch(null);
                 nav.setCurrentFlow('manual');
                 nav.setCurrentView('multiConfirm');
@@ -742,6 +749,8 @@ function AppShell() {
 
         {nav.currentView === 'multiConfirm' && (
           <MultiItemConfirmView
+            mealType={nav.detectedMealType}
+            onMealTypeChange={nav.setDetectedMealType}
             items={nav.detectedFoods}
             setItems={nav.setDetectedFoods}
             onDismissCache={() => nav.setCurrentCacheMatch(null)}

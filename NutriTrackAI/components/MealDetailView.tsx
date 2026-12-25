@@ -1,3 +1,4 @@
+import { nutrientTotals } from '../lib/nutrientTotals';
 import React, { useState } from "react";
 import {
   View,
@@ -55,8 +56,9 @@ export function MealDetailView({
         .from("meals")
         .select(`
           id, meal_type, logged_at, total_calories, total_protein_g, total_carbs_g, total_fat_g,
+          profiles(protein_goal_g, carbs_goal_g, fat_goal_g),
           meal_items (
-            id, food_name, calories, protein_g, carbs_g, fat_g, weight_g, food_source
+            id, food_name, calories, protein_g, carbs_g, fat_g, weight_g, food_source, fiber_g, sugar_g, sodium_mg, quantity, label_nutrients(sugar_g, sodium_mg)
           )
         `)
         .eq("id", mealId)
@@ -70,6 +72,7 @@ export function MealDetailView({
 
   // Compute totals from meal_items fallback if meals.total_* wasn't populated
   const itemsList = Array.isArray(mealData?.meal_items) ? mealData.meal_items : [];
+  const nutrients = nutrientTotals(itemsList);
   const totalCalories = Math.round(
     Number(mealData?.total_calories || 0) ||
       itemsList.reduce((s: number, i: any) => s + Number(i.calories || 0), 0)
@@ -221,7 +224,7 @@ export function MealDetailView({
                   <View className="h-2 w-full bg-zinc-800 rounded-full overflow-hidden flex-row">
                      <View 
                        className="h-full rounded-full bg-cyan-400" 
-                       style={{ width: `${getProgress(totalProtein, 100)}%` }} 
+                       style={{ width: `${getProgress(totalProtein, mealData.profiles?.protein_goal_g || 150)}%` }}
                      />
                   </View>
                 </View>
@@ -235,7 +238,7 @@ export function MealDetailView({
                   <View className="h-2 w-full bg-zinc-800 rounded-full overflow-hidden flex-row">
                      <View 
                        className="h-full rounded-full bg-yellow-400" 
-                       style={{ width: `${getProgress(totalCarbs, 150)}%` }} 
+                       style={{ width: `${getProgress(totalCarbs, mealData.profiles?.carbs_goal_g || 200)}%` }}
                      />
                   </View>
                 </View>
@@ -249,13 +252,16 @@ export function MealDetailView({
                   <View className="h-2 w-full bg-zinc-800 rounded-full overflow-hidden flex-row">
                      <View 
                        className="h-full rounded-full bg-blue-500" 
-                       style={{ width: `${getProgress(totalFat, 50)}%` }} 
+                       style={{ width: `${getProgress(totalFat, mealData.profiles?.fat_goal_g || 65)}%` }}
                      />
                   </View>
                 </View>
               </View>
             </View>
 
+            <Text className="text-zinc-300 mb-5">
+              Fiber {nutrients.fiber} g · Sugar {nutrients.sugar} g · Sodium {nutrients.sodium} mg
+            </Text>
             {/* Ingredients Section */}
             {mealData.meal_items && mealData.meal_items.length > 0 && (
               <View className="mb-4">

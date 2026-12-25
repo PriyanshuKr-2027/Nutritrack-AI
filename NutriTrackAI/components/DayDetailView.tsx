@@ -1,3 +1,4 @@
+import { nutrientTotals } from '../lib/nutrientTotals';
 import React, { useState } from "react";
 import {
   View,
@@ -82,14 +83,13 @@ export function DayDetailView({
         .eq("id", user!.id)
         .maybeSingle();
 
-      // Join label_nutrients under meal_items (sodium_mg & sugar_g live on label_nutrients, not meal_items).
       const { startIso, endIso } = getLocalDayRangeUtc(viewDate);
       const { data: meals, error: mealsError } = await supabase
         .from("meals")
         .select(`
           id, meal_type, logged_at, total_calories, total_protein_g, total_carbs_g, total_fat_g,
           meal_items(
-            id, calories, protein_g, carbs_g, fat_g,
+            id, calories, protein_g, carbs_g, fat_g, quantity, fiber_g, sodium_mg, sugar_g,
             label_nutrients(sodium_mg, sugar_g)
           )
         `)
@@ -100,8 +100,7 @@ export function DayDetailView({
       if (mealsError) throw mealsError;
 
       let tCal = 0, tPro = 0, tCarb = 0, tFat = 0;
-      const tFiber = 0;
-      let tSugar = 0, tSodium = 0;
+      const nutrients = nutrientTotals((meals ?? []).flatMap(meal => meal.meal_items ?? []));
       const dayMeals: { id: string; type: string; calories: number }[] = [];
 
       if (meals) {
@@ -113,23 +112,14 @@ export function DayDetailView({
           const sumFat = items.reduce((s: number, i: any) => s + Number(i.fat_g || 0), 0);
 
           const mealCal = Math.round(Number(m.total_calories || 0) || sumCal);
-          const mealPro = Math.round(Number(m.total_protein_g || 0) || sumPro);
-          const mealCarb = Math.round(Number(m.total_carbs_g || 0) || sumCarb);
-          const mealFat = Math.round(Number(m.total_fat_g || 0) || sumFat);
+          const mealPro = (Number(m.total_protein_g || 0) || sumPro);
+          const mealCarb = (Number(m.total_carbs_g || 0) || sumCarb);
+          const mealFat = (Number(m.total_fat_g || 0) || sumFat);
 
           tCal += mealCal;
           tPro += mealPro;
           tCarb += mealCarb;
           tFat += mealFat;
-
-          items.forEach((item: any) => {
-            const ln = item.label_nutrients;
-            const lnList = Array.isArray(ln) ? ln : ln ? [ln] : [];
-            lnList.forEach((n: any) => {
-              tSodium += Math.round(Number(n?.sodium_mg || 0));
-              tSugar += Math.round(Number(n?.sugar_g || 0));
-            });
-          });
 
           const rawType = String(m.meal_type || "snack").toLowerCase();
           dayMeals.push({
@@ -149,7 +139,7 @@ export function DayDetailView({
           carbs: { current: tCarb, goal: profile?.carbs_goal_g || 200 },
           fat: { current: tFat, goal: profile?.fat_goal_g || 65 },
         },
-        nutrients: { fiber: tFiber, sugar: tSugar, sodium: tSodium },
+        nutrients,
         meals: dayMeals,
       };
     },

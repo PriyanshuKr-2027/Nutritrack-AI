@@ -57,6 +57,7 @@ export function useAppNavigation(hasSession: boolean) {
   const resetToDashboard = useCallback(() => {
     setCapturedImageUri(null);
     setDetectedFoods([]);
+    setDetectedMealType('snack');
     setFinalResultData(null);
     setCurrentCacheMatch(null);
     setIsAddingToMultiConfirm(false);

@@ -136,11 +136,11 @@ export function useMealLogger(
       if (!userId) return;
       queryClient.setQueryData(queryKeys.dashboard(userId), (prev: any) => {
         if (!prev) return prev;
-        const addCal = entry.items.reduce((s, i) => s + Math.round(i.calories || 0), 0);
-        const addP = entry.items.reduce((s, i) => s + Math.round(i.protein_g || 0), 0);
-        const addC = entry.items.reduce((s, i) => s + Math.round(i.carbs_g || 0), 0);
-        const addF = entry.items.reduce((s, i) => s + Math.round(i.fat_g || 0), 0);
-        const addFib = entry.items.reduce((s, i) => s + Math.round(i.fiber_g || 0), 0);
+        const addCal = entry.items.reduce((s, i) => s + Number(i.calories || 0), 0);
+        const addP = entry.items.reduce((s, i) => s + Number(i.protein_g || 0), 0);
+        const addC = entry.items.reduce((s, i) => s + Number(i.carbs_g || 0), 0);
+        const addF = entry.items.reduce((s, i) => s + Number(i.fat_g || 0), 0);
+        const addFib = entry.items.reduce((s, i) => s + Number(i.fiber_g || 0), 0);
 
         const timeStr = new Date(entry.loggedAt).toLocaleTimeString([], {
           hour: 'numeric',

@@ -11,6 +11,8 @@ export type ErrorModalType = "camera" | "microphone" | "network" | "scanning" | 
 interface ErrorModalProps {
   visible: boolean;
   type: ErrorModalType;
+  message?: string;
+  closeAfterAction?: boolean;
   onClose: () => void;
   onRetry?: () => void;
   onManualEntry?: () => void;
@@ -79,6 +81,8 @@ const CONFIG: Record<
 export function ErrorModal({
   visible,
   type,
+  message,
+  closeAfterAction = true,
   onClose,
   onRetry,
   onManualEntry,
@@ -93,13 +97,14 @@ export function ErrorModal({
       Linking.openSettings();
     } else {
       onRetry?.();
-      onClose();
+      if (closeAfterAction) onClose();
     }
   };
 
   const handleSecondary = () => {
     if (isPermissionType || type === "scanning") {
       onManualEntry?.();
+      if (!closeAfterAction && onManualEntry) return;
     }
     onClose();
   };
@@ -181,7 +186,7 @@ export function ErrorModal({
               marginBottom: 28,
             }}
           >
-            {cfg.description}
+            {message || cfg.description}
           </Text>
 
           {/* Actions */}

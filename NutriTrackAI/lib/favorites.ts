@@ -1,3 +1,4 @@
+import { consumedNutrients } from './nutrientTotals';
 // lib/favorites.ts
 // Helpers for 1-tap Favorites (user_favorites) and Copy Yesterday's Meal.
 
@@ -99,7 +100,7 @@ export async function fetchYesterdayMeals(userId: string): Promise<YesterdayMeal
   const { data: meals, error } = await supabase
     .from('meals')
     .select(
-      'id, meal_type, total_calories, meal_items(id, food_name, food_source, quantity, weight_g, calories, protein_g, carbs_g, fat_g, fiber_g)',
+      'id, meal_type, total_calories, meal_items(id, food_name, food_source, quantity, weight_g, calories, protein_g, carbs_g, fat_g, fiber_g, sugar_g, sodium_mg, label_nutrients(sugar_g, sodium_mg))',
     )
     .eq('user_id', userId)
     .gte('logged_at', startIso)
@@ -115,6 +116,7 @@ export async function fetchYesterdayMeals(userId: string): Promise<YesterdayMeal
       const items: FoodItem[] = rawItems.map((it: any) => {
         const qty = Math.max(0.5, Number(it.quantity) || 1);
         const totalWeight = Math.max(1, Number(it.weight_g) || 100);
+        const nutrients = consumedNutrients(it);
         const unitWeight = Math.round((totalWeight / qty) * 10) / 10;
         const factor = 100 / totalWeight;
         const cal100 = Math.round(Number(it.calories || 0) * factor * 10) / 10;
@@ -138,6 +140,8 @@ export async function fetchYesterdayMeals(userId: string): Promise<YesterdayMeal
           fat_per_100g: f100,
           fiber_per_100g: fib100,
           calories_per_100g: cal100,
+          sugar_per_100g: nutrients.sugar * 100 / totalWeight,
+          sodium_mg_per_100g: nutrients.sodium * 100 / totalWeight,
           defaultWeight: unitWeight,
           food_source: (it.food_source as FoodItem['food_source']) || 'ifct',
         };

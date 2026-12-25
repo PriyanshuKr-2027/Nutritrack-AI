@@ -277,21 +277,23 @@ function normalizeAudioMime(rawMime: unknown): { mimeType: string; ext: string }
   return { mimeType: "audio/m4a", ext: ".m4a" };
 }
 
-function hasTokenOverlap(query: string, productName: string): boolean {
-  const tokenize = (s: string) =>
-    s
-      .toLowerCase()
-      .replace(/[^a-z0-9\s]/g, " ")
-      .split(/\s+/)
-      .filter((t) => t.length >= 3);
-  const qTokens = tokenize(query);
-  if (qTokens.length === 0) return true;
-  const pSet = new Set(tokenize(productName));
-  return qTokens.some((t) => pSet.has(t));
+function sameProduct(query: string, name: string): boolean {
+  const normalize = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const expected = normalize(query);
+  return expected.length > 0 && expected === normalize(name);
 }
 
-function getConfiguredGroqProviders(): Provider[] {
-  return VISION_PROVIDERS.filter((p) => p.id.startsWith("groq") && p.key !== "");
+function plausibleNutrition(values: any): boolean {
+  const { calories_per_100g: kcal, protein_per_100g: p, carbs_per_100g: c, fat_per_100g: f } = values;
+  if (![kcal, p, c, f].every(n => Number.isFinite(n) && n >= 0) || p + c + f > 102) return false;
+  const energy = 4 * (p + c) + 9 * f;
+  return Math.abs(kcal - energy) <= Math.max(30, energy * 0.3);
+}
+
+async function availableGroqProviders(supabaseAdmin: any, role: string): Promise<Provider[]> {
+  const usage = await loadUsageMap(supabaseAdmin);
+  return VISION_PROVIDERS.filter(p => p.id.startsWith("groq") && p.key &&
+    (usage[p.id + role] ?? 0) < p.dailyBudget);
 }
 
 async function recordUsage(
@@ -315,7 +317,7 @@ async function loadUsageMap(supabaseAdmin: any): Promise<Record<string, number>>
     .eq("date", getTodayUtc());
   if (error) {
     console.warn("[Usage] Could not load usage map:", error.message);
-    return {};
+    throw error;
   }
   return Object.fromEntries(
     (usageData || []).map((u: any) => [u.provider, u.call_count]),
@@ -326,6 +328,7 @@ async function loadUsageMap(supabaseAdmin: any): Promise<Record<string, number>>
 async function runVisionWithFailover(
   imageBase64: string,
   supabaseAdmin: any,
+  signal: AbortSignal,
 ): Promise<{ data: any; provider: string } | { manual: true; reason: string }> {
   const usageMap = await loadUsageMap(supabaseAdmin);
   const available = VISION_PROVIDERS.filter(
@@ -344,6 +347,7 @@ async function runVisionWithFailover(
   const maxTries = Math.min(MAX_VISION_ATTEMPTS, available.length);
 
   for (let i = 0; i < maxTries; i++) {
+    signal.throwIfAborted();
     const provider = available[(startIdx + i) % available.length];
     if (tried.has(provider.id)) continue;
     tried.add(provider.id);
@@ -380,7 +384,7 @@ async function runVisionWithFailover(
           "Content-Type": "application/json",
         },
         body: JSON.stringify(reqBody),
-        signal: AbortSignal.timeout(VISION_ATTEMPT_TIMEOUT_MS),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(VISION_ATTEMPT_TIMEOUT_MS)]),
       });
 
       if (response.status === 429) {
@@ -416,8 +420,9 @@ async function runVisionWithFailover(
 async function getLLMNutrition(
   foodName: string,
   supabaseAdmin: any,
+  signal: AbortSignal,
 ): Promise<any> {
-  const groqProviders = getConfiguredGroqProviders();
+  const groqProviders = await availableGroqProviders(supabaseAdmin, "_text");
   if (groqProviders.length === 0) {
     throw new Error("No Groq key available for nutrition lookup");
   }
@@ -427,6 +432,7 @@ async function getLLMNutrition(
 
   let lastError: Error | null = null;
   for (let i = 0; i < groqProviders.length; i++) {
+    signal.throwIfAborted();
     const provider = groqProviders[(startIdx + i) % groqProviders.length];
     try {
       const response = await fetch(
@@ -447,7 +453,7 @@ async function getLLMNutrition(
             temperature: 0.1,
             max_tokens: 300,
           }),
-          signal: AbortSignal.timeout(TEXT_ATTEMPT_TIMEOUT_MS),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(TEXT_ATTEMPT_TIMEOUT_MS)]),
         },
       );
 
@@ -470,6 +476,8 @@ async function getLLMNutrition(
       }
 
       const nutrition = extractJsonObject(contentStr);
+      if (![nutrition.calories, nutrition.protein, nutrition.carbs, nutrition.fat]
+        .every(value => typeof value === "number" && Number.isFinite(value) && value >= 0)) continue;
       return {
         calories_per_100g: clampNum(nutrition.calories, 0, 1000, 100),
         protein_per_100g: clampNum(nutrition.protein, 0, 100, 0),
@@ -491,6 +499,7 @@ async function getLLMNutrition(
 async function getNutritionForFood(
   foodName: string,
   supabaseAdmin: any,
+  signal: AbortSignal,
 ): Promise<any> {
   // Try OpenFoodFacts first (free, real product data)
   try {
@@ -502,14 +511,14 @@ async function getNutritionForFood(
         headers: {
           "User-Agent": "NutriTrackAI/1.0 (https://github.com/nutritrack-ai)",
         },
-        signal: AbortSignal.timeout(OFF_TIMEOUT_MS),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(OFF_TIMEOUT_MS)]),
       },
     );
     if (offResponse.ok) {
       const parsed = await offResponse.json();
       const products = Array.isArray(parsed.products) ? parsed.products : [];
       const matched = products.find((p: any) =>
-        p?.product_name && hasTokenOverlap(foodName, p.product_name),
+        p?.product_name && sameProduct(foodName, p.product_name),
       );
       const nut = matched?.nutriments;
       if (nut) {
@@ -537,13 +546,15 @@ async function getNutritionForFood(
   }
 
   // Fallback to LLM
-  return await getLLMNutrition(foodName, supabaseAdmin);
+  signal.throwIfAborted();
+  return await getLLMNutrition(foodName, supabaseAdmin, signal);
 }
 
-// --- Auto-Add Pipeline ---
-async function lookupNutritionWithAutoAdd(
+// --- Nutrition resolution ---
+async function lookupNutrition(
   foodItem: { name: string; portion?: string; quantity?: number; size?: string | null },
   supabaseAdmin: any,
+  signal: AbortSignal,
 ): Promise<FoodItemWithNutrition | null> {
   const cleanName = sanitizeFoodName(foodItem?.name);
   if (!cleanName) return null;
@@ -562,6 +573,7 @@ async function lookupNutritionWithAutoAdd(
   // Exact + adjective-stripped trigram resolver (IFCT -> USDA -> ai_generated)
   let existing: any = null;
   for (const candidate of normalizeLookupCandidates(cleanName)) {
+    signal.throwIfAborted();
     const { data: searchResults, error: rpcError } = await supabaseAdmin.rpc(
       "resolve_food_nutrition",
       { p_name: candidate },
@@ -573,19 +585,15 @@ async function lookupNutritionWithAutoAdd(
     }
 
     if (searchResults && searchResults.length > 0) {
-      existing = searchResults[0];
-      break;
+      const match = searchResults[0];
+      if (match.source === "ifct" || match.source === "usda") {
+        existing = match;
+        break;
+      }
     }
   }
 
   if (existing) {
-    if (existing.source === "ai_generated" || existing.source === "openfoodfacts") {
-      try {
-        await supabaseAdmin.rpc("increment_food_usage", { p_food_id: existing.id });
-      } catch (e) {
-        console.warn("[Lookup] increment_food_usage failed:", e);
-      }
-    }
     const dbServingUnit =
       typeof existing.serving_unit === "string" && existing.serving_unit.trim() && existing.serving_unit !== "g"
         ? existing.serving_unit.trim()
@@ -616,47 +624,14 @@ async function lookupNutritionWithAutoAdd(
       serving_unit: dbServingUnit,
       serving_weight_g: dbServingWeight,
       source: existing.source,
-      confidence: existing.source === "ai_generated" ? 0.85 : 0.99,
+      confidence: 0.99,
     };
   }
 
-  // Fallback + safe insert (ignoreDuplicates prevents poisoning existing shared entries)
-  console.log(`[Lookup] Not found in DB, generating for: ${cleanName}`);
-  const autoNutrition = await getNutritionForFood(cleanName, supabaseAdmin);
-
-  const normalizedKey = cleanName.toLowerCase();
-  const newEntry = {
-    name: normalizedKey,
-    calories_per_100g: autoNutrition.calories_per_100g,
-    protein_per_100g: autoNutrition.protein_per_100g,
-    carbs_per_100g: autoNutrition.carbs_per_100g,
-    fat_per_100g: autoNutrition.fat_per_100g,
-    fiber_per_100g: autoNutrition.fiber_per_100g,
-    source: autoNutrition.source,
-    confidence: autoNutrition.confidence,
-    times_used: 1,
-  };
-
-  const { error: upsertError } = await supabaseAdmin
-    .from("ai_generated_foods")
-    .upsert(newEntry, { onConflict: "name", ignoreDuplicates: true });
-
-  if (upsertError) {
-    console.warn(`[AutoAdd] Upsert failed for ${cleanName}:`, upsertError.message);
-  }
-
-  const { data: persisted } = await supabaseAdmin
-    .from("ai_generated_foods")
-    .select("*")
-    .eq("name", normalizedKey)
-    .maybeSingle();
-
-  const chosen = persisted || newEntry;
-  if (persisted) {
-    console.log(`[AutoAdd] Ready: ${cleanName} (source: ${chosen.source})`);
-  } else {
-    console.warn(`[AutoAdd] Returning unpersisted fallback for ${cleanName}`);
-  }
+  // Estimates are scoped to this confirmation. Shared catalog entries need review.
+  signal.throwIfAborted();
+  const chosen = await getNutritionForFood(cleanName, supabaseAdmin, signal);
+  if (!plausibleNutrition(chosen)) throw new Error("Inconsistent estimated nutrition");
 
   return {
     name: cleanName,
@@ -681,8 +656,9 @@ async function transcribeWithFailover(
   audioMime: string,
   ext: string,
   supabaseAdmin: any,
+  signal: AbortSignal,
 ): Promise<{ transcript: string; providerId: string }> {
-  const groqProviders = getConfiguredGroqProviders();
+  const groqProviders = await availableGroqProviders(supabaseAdmin, "_whisper");
   if (groqProviders.length === 0) {
     throw new Error("Missing Groq keys for Whisper");
   }
@@ -692,6 +668,7 @@ async function transcribeWithFailover(
 
   let lastErr: Error | null = null;
   for (let i = 0; i < groqProviders.length; i++) {
+    signal.throwIfAborted();
     const provider = groqProviders[(startIdx + i) % groqProviders.length];
     const audioFile = new File([bytes], `recording${ext}`, { type: audioMime });
     const formData = new FormData();
@@ -708,7 +685,7 @@ async function transcribeWithFailover(
           method: "POST",
           headers: { Authorization: `Bearer ${provider.key}` },
           body: formData,
-          signal: AbortSignal.timeout(8000),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
         },
       );
 
@@ -737,8 +714,9 @@ async function transcribeWithFailover(
 async function parseVoiceWithFailover(
   transcript: string,
   supabaseAdmin: any,
+  signal: AbortSignal,
 ): Promise<{ items: any[]; meal_type: "breakfast" | "lunch" | "dinner" | "snack" }> {
-  const groqProviders = getConfiguredGroqProviders();
+  const groqProviders = await availableGroqProviders(supabaseAdmin, "_voice_llm");
   if (groqProviders.length === 0) {
     throw new Error("Missing Groq keys for voice parser");
   }
@@ -748,6 +726,7 @@ async function parseVoiceWithFailover(
 
   let lastErr: Error | null = null;
   for (let i = 0; i < groqProviders.length; i++) {
+    signal.throwIfAborted();
     const provider = groqProviders[(startIdx + i) % groqProviders.length];
     try {
       const parserResp = await fetch(
@@ -768,7 +747,7 @@ async function parseVoiceWithFailover(
             temperature: 0.1,
             max_tokens: 500,
           }),
-          signal: AbortSignal.timeout(TEXT_ATTEMPT_TIMEOUT_MS),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(TEXT_ATTEMPT_TIMEOUT_MS)]),
         },
       );
 
@@ -805,6 +784,8 @@ serve(async (req) => {
     return new Response("ok", { headers: corsHeaders });
   }
 
+  const started = Date.now();
+  let signal = AbortSignal.any([req.signal, AbortSignal.timeout(20000)]);
   try {
     // 1. Auth Check
     const authHeader = req.headers.get("Authorization");
@@ -815,6 +796,9 @@ serve(async (req) => {
     const supabaseAdmin = createClient(
       Deno.env.get("SUPABASE_URL") ?? "",
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
+      { global: { fetch: (url, init) => fetch(url, {
+        ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
+      }) } },
     );
 
     const token = authHeader.replace(/^Bearer\s+/i, "").trim();
@@ -837,26 +821,39 @@ serve(async (req) => {
 
     const { mode, imageBase64, audioBase64, mimeType } = body ?? {};
 
-    // 3A. PHOTO MODE
+    if (mode !== "photo" && mode !== "voice") return jsonResponse({ error: "Invalid mode" }, 400);
+    const budget = mode === "photo" ? 10000 : 20000;
+    signal = AbortSignal.any([signal, AbortSignal.timeout(Math.max(0, budget - (Date.now() - started)))]);
+    const payload = mode === "photo" ? imageBase64 : audioBase64;
+    if (typeof payload !== "string" || !payload) return jsonResponse({ error: "Missing media" }, 400);
+    if (payload.length > (mode === "photo" ? MAX_IMAGE_BASE64_LENGTH : MAX_AUDIO_BASE64_LENGTH)) {
+      return jsonResponse({ error: "Media payload too large" }, 413);
+    }
+
+    const day = getTodayUtc();
+    const limitResponse = () => jsonResponse({
+      code: "user_daily_limit_reached", error: "Daily AI scan limit reached. Search manually to log foods.",
+    }, 429);
+    const { data: usage, error: usageError } = await supabaseAdmin.from("user_daily_usage")
+      .select("call_count").eq("user_id", user.id).eq("date", day).maybeSingle();
+    if (usageError) throw usageError;
+    if ((usage?.call_count ?? 0) >= USER_DAILY_DETECT_LIMIT) return limitResponse();
+
+    // Only successful results consume quota. The atomic RPC resolves concurrent last slots.
+    const complete = async (result: unknown) => {
+      signal.throwIfAborted();
+      const { data: allowed, error } = await supabaseAdmin.rpc("check_and_increment_user_api_usage", {
+        p_user_id: user.id, p_date: day, p_daily_limit: USER_DAILY_DETECT_LIMIT,
+      });
+      if (error) throw error;
+      return allowed === true ? jsonResponse(result) : limitResponse();
+    };
+
     if (mode === "photo") {
-      if (typeof imageBase64 !== "string" || imageBase64.length === 0) {
-        return jsonResponse({ error: "Missing imageBase64" }, 400);
-      }
-      if (imageBase64.length > MAX_IMAGE_BASE64_LENGTH) {
-        return jsonResponse({ error: "Image payload too large" }, 413);
-      }
-
-      const { data: allowed, error: quotaErr } = await supabaseAdmin.rpc(
-        "check_and_increment_user_api_usage",
-        { p_user_id: user.id, p_date: getTodayUtc(), p_daily_limit: USER_DAILY_DETECT_LIMIT },
-      );
-      if (!quotaErr && allowed === false) {
-        return jsonResponse({ tier: "manual", reason: "user_daily_limit_reached" }, 200);
-      }
-
       console.log(`Starting Vision process for user: ${user.id}`);
-      const visionResult = await runVisionWithFailover(imageBase64, supabaseAdmin);
+      const visionResult = await runVisionWithFailover(imageBase64, supabaseAdmin, signal);
 
+      signal.throwIfAborted();
       if ("manual" in visionResult) {
         return jsonResponse({ tier: "manual", reason: visionResult.reason }, 200);
       }
@@ -871,7 +868,7 @@ serve(async (req) => {
       const enrichedFoods = (
         await Promise.all(
           visionFoods.map((food: any) =>
-            lookupNutritionWithAutoAdd(food, supabaseAdmin),
+            lookupNutrition(food, supabaseAdmin, signal),
           ),
         )
       ).filter(Boolean);
@@ -880,7 +877,7 @@ serve(async (req) => {
         return jsonResponse({ tier: "manual", reason: "no_foods_detected" }, 200);
       }
 
-      return jsonResponse({
+      return await complete({
         tier: "api",
         provider: visionResult.provider,
         foods: enrichedFoods,
@@ -890,27 +887,6 @@ serve(async (req) => {
 
     // 3B. VOICE MODE
     if (mode === "voice") {
-      if (typeof audioBase64 !== "string" || audioBase64.length === 0) {
-        return jsonResponse({ error: "Missing audioBase64" }, 400);
-      }
-      if (audioBase64.length > MAX_AUDIO_BASE64_LENGTH) {
-        return jsonResponse({ error: "Audio payload too large" }, 413);
-      }
-
-      const { data: allowed, error: quotaErr } = await supabaseAdmin.rpc(
-        "check_and_increment_user_api_usage",
-        { p_user_id: user.id, p_date: getTodayUtc(), p_daily_limit: USER_DAILY_DETECT_LIMIT },
-      );
-      if (!quotaErr && allowed === false) {
-        return jsonResponse(
-          {
-            error: "Daily AI scan limit reached. Search manually to log foods.",
-            code: "user_daily_limit_reached",
-          },
-          429,
-        );
-      }
-
       const { mimeType: safeMime, ext } = normalizeAudioMime(mimeType);
 
       let bytes: Uint8Array;
@@ -930,8 +906,10 @@ serve(async (req) => {
         safeMime,
         ext,
         supabaseAdmin,
+        signal,
       );
 
+      signal.throwIfAborted();
       if (!transcript) {
         return jsonResponse({ transcript: "", items: [], meal_type: "snack" });
       }
@@ -940,18 +918,21 @@ serve(async (req) => {
       const { items: rawItems, meal_type } = await parseVoiceWithFailover(
         transcript,
         supabaseAdmin,
+        signal,
       );
 
-      // Step 3: Auto-add Nutrition
+      // Step 3: Resolve nutrition
       const enrichedItems = (
         await Promise.all(
           rawItems.map((item: any) =>
-            lookupNutritionWithAutoAdd(item, supabaseAdmin),
+            lookupNutrition(item, supabaseAdmin, signal),
           ),
         )
       ).filter(Boolean);
 
-      return jsonResponse({
+      signal.throwIfAborted();
+      if (!enrichedItems.length) return jsonResponse({ transcript, items: [], meal_type });
+      return await complete({
         transcript,
         items: enrichedItems,
         meal_type,
@@ -960,6 +941,7 @@ serve(async (req) => {
 
     return jsonResponse({ error: "Invalid mode" }, 400);
   } catch (error: any) {
+    if (signal.aborted) return jsonResponse({ code: "timeout", error: "Detection timed out. Try manual entry." }, 504);
     console.error("Function error:", error);
     return jsonResponse({ error: error?.message || "Internal server error" }, 500);
   }

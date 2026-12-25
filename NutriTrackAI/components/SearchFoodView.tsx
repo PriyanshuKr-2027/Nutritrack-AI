@@ -186,7 +186,7 @@ export function SearchFoodView({
               : row.source === "openfoodfacts"
               ? "Packaged"
               : "AI";
-          const servWeight =
+          const servWeight = row.source === "custom" && row.serving_unit === "serving" ? "250" :
             row.serving_weight_g && Number(row.serving_weight_g) > 0
               ? String(row.serving_weight_g)
               : "100";
@@ -210,7 +210,9 @@ export function SearchFoodView({
               servingSize: servWeight,
               mealType: "Snack",
               unit: servUnit,
-              portionType: servUnit !== "g" ? ("quantity" as const) : ("weight" as const),
+              portionType: row.source === "custom" && servUnit === "serving"
+                ? ("size" as const)
+                : servUnit !== "g" ? ("quantity" as const) : ("weight" as const),
               source: (row.source as FoodItemData["source"]) || "custom",
             },
           };
@@ -286,10 +288,11 @@ export function SearchFoodView({
           fat: String(fav.fat_per_100g ?? 0),
           fiber: String(fav.fiber_per_100g ?? 0),
           sugar: "0",
-          servingSize: String(fav.serving_weight_g || 100),
+          servingSize: fav.food_source === "custom" && fav.serving_unit === "serving" ? "250" : String(fav.serving_weight_g || 100),
           mealType: "Snack",
           unit: fav.serving_unit || "g",
-          portionType: fav.serving_unit && fav.serving_unit !== "g" ? "quantity" : "weight",
+          portionType: fav.food_source === "custom" && fav.serving_unit === "serving"
+            ? "size" : fav.serving_unit && fav.serving_unit !== "g" ? "quantity" : "weight",
           source: (fav.food_source as FoodItemData["source"]) || "ifct",
         },
       })),

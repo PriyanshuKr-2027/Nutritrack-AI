@@ -104,6 +104,7 @@ export function VoiceRecordView({ onClose, onComplete, onManualFallback }: Voice
   const [recordingTime, setRecordingTime] = useState(0);
   const [showPermissionModal, setShowPermissionModal] = useState(false);
 
+  const detection = useRef<AbortController | null>(null);
   const recorderRef = useRef<RecorderHandle | null>(null);
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
@@ -131,7 +132,10 @@ export function VoiceRecordView({ onClose, onComplete, onManualFallback }: Voice
 
   // ── Cleanup recorder on unmount ───────────────────────────────────────────
   useEffect(() => {
-    return () => { recorderRef.current?.cancel().catch(() => {}); };
+    return () => {
+      detection.current?.abort();
+      recorderRef.current?.cancel().catch(() => {});
+    };
   }, []);
 
   // ── Helpers ───────────────────────────────────────────────────────────────
@@ -141,17 +145,29 @@ export function VoiceRecordView({ onClose, onComplete, onManualFallback }: Voice
 
   /** Called by manual stop OR by auto-stop timer — runs the detection pipeline. */
   const processAudio = async (uri: string) => {
+    detection.current?.abort();
+    const controller = new AbortController();
+    detection.current = controller;
+    const timer = setTimeout(() => {
+      if (controller.signal.aborted) return;
+      controller.abort();
+      setErrorMsg("Voice detection timed out. Try again or enter foods manually.");
+      setState("error");
+    }, 22000);
     setState("processing");
     try {
-      const result = await detectFoodFromVoice(uri);
+      const result = await detectFoodFromVoice(uri, undefined, controller.signal);
+      if (controller.signal.aborted) return;
       setTranscript(result.transcript);
       setDetectedFoods(result.items);
       setDetectedMealType(result.meal_type);
       setState("complete");
     } catch (err: any) {
-      console.error("[VoiceRecordView] Detection error:", err);
+      if (controller.signal.aborted) return;
       setErrorMsg(err?.message ?? "Could not process audio. Please try again.");
       setState("error");
+    } finally {
+      clearTimeout(timer);
     }
   };
 

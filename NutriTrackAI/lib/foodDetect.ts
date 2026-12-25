@@ -126,6 +126,12 @@ async function invokeFoodDetect<T>(
 
     if (!resp.ok) {
       const errBody = await resp.json().catch(() => ({}));
+      if (errBody.code === 'user_daily_limit_reached' && body.mode === 'photo') {
+        return { tier: 'manual', reason: 'daily_limit_reached' } as T;
+      }
+      if (resp.status === 504 && body.mode === 'photo') {
+        return { tier: 'manual', reason: 'timeout' } as T;
+      }
       throw new Error(errBody?.error || `Edge Function HTTP ${resp.status}`);
     }
     return (await resp.json()) as T;

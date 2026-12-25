@@ -547,6 +547,18 @@ export type Database = {
         Args: { p_food_id: string }
         Returns: undefined
       }
+      export_nutrition_data: { Args: Record<string, never>; Returns: Json }
+      meal_history_page: {
+        Args: {
+          p_search: string
+          p_type: string | null
+          p_start: string | null
+          p_end: string | null
+          p_before: string | null
+          p_before_id: string | null
+        }
+        Returns: { id: string; logged_at: string; meal_type: string; total_calories: number; meal_items: Json }[]
+      }
       log_meal_once: {
         Args: Database["public"]["Functions"]["log_meal_with_items"]["Args"] & {
           p_user_id: string

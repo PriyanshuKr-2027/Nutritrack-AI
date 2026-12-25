@@ -70,6 +70,10 @@ export function ScanningView({
   const abortRef = useRef<AbortController | null>(null);
   const timeoutNavRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const callbacks = useRef({ onComplete, onTimeout });
+  callbacks.current = { onComplete, onTimeout };
+  const [attempt, setAttempt] = useState(0);
+
   const steps = [
     { label: 'Photo validated', key: 'validate' },
     { label: 'Identifying foods...', key: 'identify' },
@@ -90,7 +94,7 @@ export function ScanningView({
     try {
       result = await detectFoodFromPhoto(capturedImage, controller.signal);
     } catch (err: any) {
-      if (doneRef.current) return;
+      if (controller.signal.aborted || doneRef.current) return;
       doneRef.current = true;
       const isNetworkErr =
         err?.message?.toLowerCase().includes('network') ||
@@ -101,7 +105,7 @@ export function ScanningView({
       return;
     }
 
-    if (doneRef.current) return;
+    if (controller.signal.aborted || doneRef.current) return;
 
     if (result.tier === 'manual') {
       doneRef.current = true;
@@ -129,28 +133,25 @@ export function ScanningView({
     );
 
     doneRef.current = true;
-    onComplete(foodItems, (result as PhotoDetectResult).meal_type || 'snack');
-  }, [capturedImage, onComplete, onManualFallback]);
+    callbacks.current.onComplete(foodItems, (result as PhotoDetectResult).meal_type || 'snack');
+  }, [capturedImage]);
 
   useEffect(() => {
-    runDetection();
-  }, [runDetection]);
-
-  // ── 12-second hard timeout with abort ───────────────────────────────────────
-  useEffect(() => {
+    doneRef.current = false;
+    void runDetection();
     const timer = setTimeout(() => {
       if (doneRef.current) return;
       doneRef.current = true;
       abortRef.current?.abort();
       setTimedOut(true);
-      timeoutNavRef.current = setTimeout(() => onTimeout?.(), 1500);
+      timeoutNavRef.current = setTimeout(() => callbacks.current.onTimeout?.(), 1500);
     }, 12000);
     return () => {
       clearTimeout(timer);
       if (timeoutNavRef.current) clearTimeout(timeoutNavRef.current);
       abortRef.current?.abort();
     };
-  }, [onTimeout]);
+  }, [runDetection, attempt]);
 
   // ── Animations (respect system reduced-motion setting) ──────────────────────
   const reducedMotion = useReducedMotion();
@@ -192,13 +193,14 @@ export function ScanningView({
       <ErrorModal
         visible={errorModalType !== null}
         type={errorModalType ?? 'scanning'}
-        onClose={() => setErrorModalType(null)}
+        closeAfterAction={false}
+        message={errorMsg ?? undefined}
+        onClose={onClose}
         onRetry={() => {
           setErrorModalType(null);
           setErrorMsg(null);
           setTimedOut(false);
-          doneRef.current = false;
-          runDetection();
+          setAttempt(value => value + 1);
         }}
         onManualEntry={() => {
           setErrorModalType(null);

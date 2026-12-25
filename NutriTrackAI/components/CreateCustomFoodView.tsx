@@ -86,7 +86,7 @@ export function CreateCustomFoodView({
       const f = parseFloat(fat) || 0;
       const cleanIngredients = ingredients.map((i) => i.trim()).filter(Boolean);
       const servingUnit = portionType === "quantity" ? "pieces" : "serving";
-      const servingWeightG = 100;
+      const servingWeightG = portionType === "size" ? 250 : 100;
 
       const {
         data: { user },
@@ -142,7 +142,7 @@ export function CreateCustomFoodView({
         fat: String(f),
         fiber: "0",
         sugar: "0",
-        servingSize: "100",
+        servingSize: String(servingWeightG),
         unit: servingUnit,
         portionType: portionType === "quantity" ? "quantity" : "size",
         source: "custom",
@@ -326,7 +326,7 @@ export function CreateCustomFoodView({
         {/* Nutrition Inputs */}
         <View className="mb-8 z-10">
           <Text className="text-sm font-medium text-white mb-4">
-            Nutrition per 100g (or 1 piece)
+            {portionType === "size" ? "Nutrition per 100 g · Medium portion 250 g" : "Nutrition per piece (100 g)"}
           </Text>
           
           <View className="flex-row gap-4 mb-4">

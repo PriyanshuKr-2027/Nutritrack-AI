@@ -1,3 +1,4 @@
+import { consumedNutrients } from './nutrientTotals';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from './supabase';
 import { getFoodImage } from './nutritionLookup';
@@ -77,7 +78,7 @@ export async function syncMealPatterns(userId: string): Promise<void> {
         id,
         meal_type,
         logged_at,
-        meal_items ( id, food_name, calories, protein_g, carbs_g, fat_g, fiber_g, weight_g, quantity, food_source )
+        meal_items ( id, food_name, calories, protein_g, carbs_g, fat_g, fiber_g, sugar_g, sodium_mg, label_nutrients(sugar_g, sodium_mg), weight_g, quantity, food_source )
       `)
       .eq('user_id', userId)
       .order('logged_at', { ascending: false })
@@ -117,6 +118,7 @@ export async function syncMealPatterns(userId: string): Promise<void> {
         const items: FoodItem[] = itemsArr.map((i) => {
           const qty = typeof i.quantity === 'number' && i.quantity > 0 ? i.quantity : 1;
           const totalWeight = typeof i.weight_g === 'number' && i.weight_g > 0 ? i.weight_g : 100;
+          const nutrients = consumedNutrients(i);
           const unitWeight = totalWeight / qty;
 
           const calPer100 = i.calories ? (i.calories / totalWeight) * 100 : 0;
@@ -146,6 +148,8 @@ export async function syncMealPatterns(userId: string): Promise<void> {
             carbs_per_100g: cPer100,
             fat_per_100g: fPer100,
             fiber_per_100g: fibPer100,
+            sugar_per_100g: nutrients.sugar * 100 / totalWeight,
+            sodium_mg_per_100g: nutrients.sodium * 100 / totalWeight,
             defaultWeight: unitWeight,
             food_source: safeSource,
           };

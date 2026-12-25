@@ -16,11 +16,15 @@ import { TABULAR_NUMS, hapticSelection, hapticLight } from '../lib/motion';
 import { consumedGrams, parseGramInput, withGramPortion, type FoodItem } from '../lib/nutritionLookup';
 import type { CachedMealPattern } from '../lib/mealCache';
 
+import type { MealType } from '../lib/types';
+
 export type { FoodItem };
 
 interface MultiItemConfirmViewProps {
   onBack: () => void;
   onConfirm: (items: FoodItem[]) => void | Promise<void>;
+  mealType: MealType;
+  onMealTypeChange: (type: MealType) => void;
   items: FoodItem[];
   setItems: React.Dispatch<React.SetStateAction<FoodItem[]>>;
   onDismissCache: () => void;
@@ -36,6 +40,8 @@ export function MultiItemConfirmView({
   onBack,
   onConfirm,
   items,
+  mealType,
+  onMealTypeChange,
   setItems,
   onDismissCache,
   capturedImage,
@@ -221,6 +227,19 @@ export function MultiItemConfirmView({
           </View>
         )}
 
+        <View className="flex-row gap-2 my-4">
+          {(['breakfast', 'lunch', 'dinner', 'snack'] as const).map(type => (
+            <Pressable
+              key={type}
+              accessibilityRole="button"
+              accessibilityState={{ selected: type === mealType }}
+              onPress={() => onMealTypeChange(type)}
+              className={`flex-1 rounded-full py-3 items-center ${type === mealType ? 'bg-green-500' : 'bg-zinc-800'}`}
+            >
+              <Text className={`capitalize text-xs font-semibold ${type === mealType ? 'text-black' : 'text-white'}`}>{type}</Text>
+            </Pressable>
+          ))}
+        </View>
         {/* Total Meal Summary Card */}
         <View className="bg-green-500/10 border border-green-500/30 rounded-3xl p-6 mb-6 mt-4">
           <View className="flex-row items-center justify-between">

@@ -1,3 +1,4 @@
+import { nutrientTotals } from '../lib/nutrientTotals';
 import { afterEach, expect, it, vi } from 'vitest';
 import { lookupBarcode } from '../lib/barcodeScanner';
 import { buildFoodItemFromDetected, consumedGrams, parseGramInput, withGramPortion } from '../lib/nutritionLookup';
@@ -42,4 +43,14 @@ it('uses the same mass for calories, protein and storage after gram edits', () =
   for (const input of ['', '0', '-10', '5001', '1.2.3', '12g']) {
     expect(parseGramInput(input)).toBeNull();
   }
+});
+
+
+it('counts consumed nutrients once and scales only missing legacy values', () => {
+  const label = { sugar_g: 4, sodium_mg: 200 };
+  expect(nutrientTotals([
+    { quantity: 2, fiber_g: 0.4, sugar_g: 8, sodium_mg: 400, label_nutrients: [label] },
+    { quantity: 2, fiber_g: 0.4, sugar_g: null, sodium_mg: null, label_nutrients: label },
+    { quantity: 2, fiber_g: 0.4, sugar_g: 0, sodium_mg: 0, label_nutrients: label },
+  ])).toEqual({ fiber: 1.2, sugar: 16, sodium: 800 });
 });

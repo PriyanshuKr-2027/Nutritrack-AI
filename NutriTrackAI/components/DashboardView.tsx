@@ -115,11 +115,11 @@ export function DashboardView({
         if (items) {
           consumed = items.reduce(
             (acc, curr) => {
-              acc.cal += Math.round(curr.calories || 0);
-              acc.p += Math.round(curr.protein_g || 0);
-              acc.c += Math.round(curr.carbs_g || 0);
-              acc.f += Math.round(curr.fat_g || 0);
-              acc.fib += Math.round(curr.fiber_g || 0);
+              acc.cal += Number(curr.calories || 0);
+              acc.p += Number(curr.protein_g || 0);
+              acc.c += Number(curr.carbs_g || 0);
+              acc.f += Number(curr.fat_g || 0);
+              acc.fib += Number(curr.fiber_g || 0);
               return acc;
             },
             { cal: 0, p: 0, c: 0, f: 0, fib: 0 }

@@ -182,6 +182,8 @@ export interface FoodItem {
   calories_per_100g: number;
   defaultWeight: number;   // g per 1 unit
   enteredGrams?: number;
+  sugar_per_100g?: number;
+  sodium_mg_per_100g?: number;
   food_source: 'ifct' | 'usda' | 'ai_generated' | 'openfoodfacts' | 'custom';
 }
 
