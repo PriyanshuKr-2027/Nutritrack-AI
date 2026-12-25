@@ -284,7 +284,7 @@ export function DayDetailView({
                   className="text-4xl font-bold text-white mb-1"
                 >
                   {currentDay.totalCalories.toLocaleString()}{" "}
-                  <Text className="text-lg text-zinc-500 font-medium">cal</Text>
+                  <Text className="text-lg text-zinc-400 font-medium">cal</Text>
                 </Text>
                 <Text style={TABULAR_NUMS} className="text-zinc-400 text-xs font-medium mb-4">
                   {currentDay.totalCalories.toLocaleString()} of{" "}
@@ -353,7 +353,7 @@ export function DayDetailView({
                     <View key={m.label} className="flex-1">
                       <View className="flex-row justify-between items-baseline mb-1.5">
                         <Text className="text-xs font-semibold text-zinc-300">{m.label}</Text>
-                        <Text style={TABULAR_NUMS} className="text-xs text-zinc-500 font-medium">
+                        <Text style={TABULAR_NUMS} className="text-xs text-zinc-400 font-medium">
                           <Text className="text-white font-bold">{Math.round(m.current)}g</Text>/{Math.round(m.goal)}g
                         </Text>
                       </View>
@@ -415,7 +415,7 @@ export function DayDetailView({
               })}
               {currentDay.meals.length === 0 && (
                 <View className="p-5 items-center">
-                  <Text className="text-zinc-500 text-sm">
+                  <Text className="text-zinc-400 text-sm">
                     No meals logged for this day.
                   </Text>
                 </View>
@@ -432,7 +432,7 @@ export function DayDetailView({
               ]}
               className="flex-row items-center justify-between mb-4"
             >
-              <Text className="text-sm font-semibold text-zinc-500 uppercase tracking-widest">
+              <Text className="text-sm font-semibold text-zinc-400 uppercase tracking-widest">
                 Additional Nutrients
               </Text>
               <Animated.View style={chevronStyle}>

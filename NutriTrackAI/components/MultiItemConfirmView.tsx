@@ -225,7 +225,7 @@ export function MultiItemConfirmView({
             <View>
               <Text className="text-sm text-green-400 font-medium mb-1">Total Meal</Text>
               <Text
-                style={[TABULAR_NUMS, { letterSpacing: -1, lineHeight: 42 }]}
+                style={[TABULAR_NUMS, { letterSpacing: -1, lineHeight: 44 }]}
                 className="text-4xl font-bold text-white"
               >
                 {totalCalories}
@@ -336,7 +336,7 @@ export function MultiItemConfirmView({
                       onPress={() => mode !== 'serving' && toggleItemMode(item)}
                       className={`px-3 py-1 rounded-full ${mode === 'serving' ? 'bg-zinc-800' : ''}`}
                     >
-                      <Text className={`text-xs font-medium capitalize ${mode === 'serving' ? 'text-white' : 'text-zinc-500'}`}>
+                      <Text className={`text-xs font-medium capitalize ${mode === 'serving' ? 'text-white' : 'text-zinc-400'}`}>
                         {unitLabel}
                       </Text>
                     </Pressable>
@@ -344,7 +344,7 @@ export function MultiItemConfirmView({
                       onPress={() => mode !== 'grams' && toggleItemMode(item)}
                       className={`px-3 py-1 rounded-full ${mode === 'grams' ? 'bg-zinc-800' : ''}`}
                     >
-                      <Text className={`text-xs font-medium ${mode === 'grams' ? 'text-white' : 'text-zinc-500'}`}>
+                      <Text className={`text-xs font-medium ${mode === 'grams' ? 'text-white' : 'text-zinc-400'}`}>
                         Grams (g)
                       </Text>
                     </Pressable>
@@ -413,7 +413,7 @@ export function MultiItemConfirmView({
           className="w-full py-4 mb-4 border-2 border-dashed border-zinc-800 rounded-3xl items-center justify-center flex-row gap-2"
         >
           <Feather name="plus" size={18} color="#71717a" />
-          <Text className="text-zinc-500 text-sm font-medium">Add another item</Text>
+          <Text className="text-zinc-400 text-sm font-medium">Add another item</Text>
         </Pressable>
       </ScrollView>
 
@@ -447,7 +447,7 @@ export function MultiItemConfirmView({
         >
           <Text
             className={`text-lg font-bold ${
-              items.length === 0 ? 'text-zinc-600' : 'text-black'
+              items.length === 0 ? 'text-zinc-400' : 'text-black'
             }`}
           >
             Confirm Meal ({totalCalories} cal)

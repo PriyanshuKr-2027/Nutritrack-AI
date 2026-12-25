@@ -149,7 +149,7 @@ export function MealDetailView({
               <Text className="text-lg font-bold text-white text-center" numberOfLines={1}>
                 {mealData?.meal_items?.[0]?.food_name || mealData?.meal_type || "Meal Details"}
               </Text>
-              <Text className="text-xs text-zinc-500 font-medium text-center">
+              <Text className="text-xs text-zinc-400 font-medium text-center">
                 {mealData?.meal_type} • {formatTime(mealData?.logged_at)}
               </Text>
             </>
@@ -202,7 +202,7 @@ export function MealDetailView({
                 </Text>
                 <View className="flex-row items-baseline justify-center gap-1">
                   <Text
-                    style={[TABULAR_NUMS, { letterSpacing: -1, lineHeight: 52 }]}
+                    style={[TABULAR_NUMS, { letterSpacing: -1, lineHeight: 58 }]}
                     className="text-5xl font-bold text-white"
                   >
                     {totalCalories}
@@ -363,7 +363,7 @@ export function MealDetailView({
               onPress={() => setShowMenu(false)}
               className="w-full mt-4 py-4 items-center"
             >
-              <Text className="text-zinc-500 font-medium text-base">Cancel</Text>
+              <Text className="text-zinc-400 font-medium text-base">Cancel</Text>
             </Pressable>
             </Animated.View>
           </GestureDetector>

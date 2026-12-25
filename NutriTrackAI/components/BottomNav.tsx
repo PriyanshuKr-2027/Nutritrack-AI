@@ -109,7 +109,7 @@ function TabItem({
       </Animated.View>
 
       <Animated.Text
-        className={`text-[10px] relative z-10 ${
+        className={`text-[11px] relative z-10 ${
           isActive ? "font-semibold text-green-500" : "font-medium text-zinc-400"
         }`}
         style={animatedTextStyle}

@@ -90,7 +90,7 @@ export function MedicalDisclaimerModal({
               >
                 <Text
                   className={`font-bold text-base ${
-                    checked ? 'text-black' : 'text-zinc-500'
+                    checked ? 'text-black' : 'text-zinc-400'
                   }`}
                 >
                   Continue

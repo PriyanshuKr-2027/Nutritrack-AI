@@ -727,4 +727,16 @@ FinalResultsView → Save to Supabase
 
 ---
 
-_AGENTS.md v1.0 — NutriKulcha AI. Complete documentation of all AI agents, prompts, configurations, and monitoring._
+## December 2026 Implementation Notes (`food-detect/index.ts`)
+
+- **App name:** NutriTrack AI (replaces the earlier NutriKulcha AI label below).
+- **Configured daily budgets in code:** `groq_1`–`groq_4` = `950/day` each (3,800 total), `openrouter` (`qwen/qwen3-vl:free`) = `180/day`.
+- **Per-user daily cap:** `USER_DAILY_DETECT_LIMIT = 60` enforced through an atomic Postgres RPC.
+- **Timeouts:** `4500ms` per vision attempt (`MAX_VISION_ATTEMPTS = 3`), `4000ms` per text attempt, `3000ms` OpenFoodFacts.
+- **Payload limits:** `14,000,000` base64 chars (~10 MB JPEG) for images, `7,000,000` base64 chars (~5 MB) for audio.
+- **Audio recording:** Client uses `expo-audio` (`~55.0.8`), not `expo-av`.
+- **Synced prompts:** See [ai_prompts.md](ai_prompts.md) v1.1 for the exact vision, voice, and nutrition fallback prompts (vision now asks for gram weight inside `portion` plus `quantity`; voice infers top-level `meal_type`; nutrition fallback includes `fiber`).
+
+---
+
+_AGENTS.md v2.1 — NutriTrack AI. Synced with `supabase/functions/food-detect/index.ts` (December 2026)._

@@ -255,7 +255,7 @@ export function EditEntryView({
                 >
                   <Text
                     className={`text-sm ${
-                      isActive ? "text-white font-medium" : "text-zinc-500"
+                      isActive ? "text-white font-medium" : "text-zinc-400"
                     }`}
                   >
                     {type}
@@ -268,15 +268,15 @@ export function EditEntryView({
           <View className="mt-4 flex-row items-center justify-center gap-6">
             <View className="flex-col items-center">
               <Text className="text-sm font-bold text-zinc-300">{displayProtein}g</Text>
-              <Text className="text-[10px] text-zinc-500 uppercase tracking-wider">Protein</Text>
+              <Text className="text-[11px] text-zinc-400 uppercase tracking-wider">Protein</Text>
             </View>
             <View className="flex-col items-center">
               <Text className="text-sm font-bold text-zinc-300">{displayCarbs}g</Text>
-              <Text className="text-[10px] text-zinc-500 uppercase tracking-wider">Carbs</Text>
+              <Text className="text-[11px] text-zinc-400 uppercase tracking-wider">Carbs</Text>
             </View>
             <View className="flex-col items-center">
               <Text className="text-sm font-bold text-zinc-300">{displayFat}g</Text>
-              <Text className="text-[10px] text-zinc-500 uppercase tracking-wider">Fat</Text>
+              <Text className="text-[11px] text-zinc-400 uppercase tracking-wider">Fat</Text>
             </View>
           </View>
         </View>
@@ -304,7 +304,7 @@ export function EditEntryView({
                     >
                       <Text
                         className={`text-sm font-medium ${
-                          isSelected ? "text-green-400" : "text-zinc-500"
+                          isSelected ? "text-green-400" : "text-zinc-400"
                         }`}
                       >
                         {size}
@@ -321,7 +321,7 @@ export function EditEntryView({
             <Text className="text-base font-medium text-white">
               {isWeightMode ? "Weight" : "Quantity"}
             </Text>
-            <Text className="text-sm text-zinc-500">
+            <Text className="text-sm text-zinc-400">
               {isWeightMode ? `${Math.round(calculatedWeight)} g` : initialData.unit || "serving"}
             </Text>
           </View>
@@ -422,7 +422,7 @@ export function EditEntryView({
                         <Text className="font-medium text-white mb-0.5">
                           {ing.name}
                         </Text>
-                        <Text className="text-xs text-zinc-500">
+                        <Text className="text-xs text-zinc-400">
                           {ing.detail}
                         </Text>
                       </View>
@@ -453,7 +453,7 @@ export function EditEntryView({
               className="w-full py-4 mt-2 flex-row items-center justify-center gap-2"
             >
               <Feather name="plus" size={16} color="#71717a" />
-              <Text className="text-zinc-500 text-sm font-medium">
+              <Text className="text-zinc-400 text-sm font-medium">
                 Add another item
               </Text>
             </Pressable>

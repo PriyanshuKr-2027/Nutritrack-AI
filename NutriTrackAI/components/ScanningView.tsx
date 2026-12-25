@@ -312,7 +312,7 @@ export function ScanningView({
                     </View>
                     <Text
                       className={`text-sm font-medium ${
-                        isComplete ? 'text-white' : isActive ? 'text-green-400' : 'text-zinc-500'
+                        isComplete ? 'text-white' : isActive ? 'text-green-400' : 'text-zinc-400'
                       }`}
                     >
                       {step.label}

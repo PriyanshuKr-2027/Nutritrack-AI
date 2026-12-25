@@ -349,4 +349,18 @@ CombinedOnboardingFlow
 
 ---
 
-*TDD v3 — NutriTrack AI. Updated: CombinedOnboardingFlow in screen inventory, new Section 11 (4-step breakdown), new Section 12 (nutritionCalc data flow).*
+## 13. December 2026 Codebase Sync
+
+Actual files and modules in `NutriTrackAI/` differ in a few places from the original March 2026 inventory above:
+
+- **Removed / not present:** `AddIngredientView` does not exist in `NutriTrackAI/components/`.
+- **Added components:** `StreakScreen`, `MedicalDisclaimerModal`, `ErrorBoundary`, `ErrorToast`, `FoodCategoryBadge`, `ImageWithFallback`, `SkeletonLoaders`, `StateView`.
+- **Navigation & logging hooks:** State machine logic is extracted into `lib/useAppNavigation.ts` and `lib/useMealLogger.ts` instead of living inline in `App.tsx`.
+- **State & offline modules:** No Zustand. TanStack Query persists to AsyncStorage (`lib/queryPersistence.ts`), connectivity is tracked in `lib/useNetInfo.ts`, and offline writes queue in `lib/offlineQueue.ts`.
+- **Additional `lib/` modules:** `barcodeScanner.ts`, `compliance.ts`, `database.types.ts`, `dateUtils.ts`, `favorites.ts`, `foodDetect.ts`, `foodVisuals.ts`, `mealCache.ts`, `motion.ts`, `notifications.ts`, `nutritionLookup.ts`, `ocrParser.ts`, `queryKeys.ts`, `validation.ts`, `voiceRecorder.ts`.
+- **Tests:** 6 Vitest suites (18 tests) under `NutriTrackAI/__tests__/`.
+- **Web rendering note:** On `react-native-web`, NativeWind v4 drops `className` layout/background styles on `Animated.createAnimatedComponent(...)` in `DashboardView.tsx` (the `+` FAB and `FabAction` rows). Use explicit `style` props for cross-platform rendering.
+
+---
+
+*TDD v3 — NutriTrack AI. Synced December 2026 with `NutriTrackAI/components/` and `NutriTrackAI/lib/`.*

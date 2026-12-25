@@ -449,7 +449,7 @@ function ProfileStep({ initial, onContinue }: ProfileStepProps) {
                     keyboardType="numeric"
                     className="w-full bg-zinc-900 text-white px-4 py-4 pr-12 rounded-xl border border-zinc-800"
                   />
-                  <Text className="absolute right-4 text-zinc-500 text-sm">cm</Text>
+                  <Text className="absolute right-4 text-zinc-400 text-sm">cm</Text>
                 </View>
               ) : (
                 <View className="flex-1 flex-row gap-2">
@@ -462,7 +462,7 @@ function ProfileStep({ initial, onContinue }: ProfileStepProps) {
                       keyboardType="numeric"
                       className="w-full bg-zinc-900 text-white px-3 py-4 pr-8 rounded-xl border border-zinc-800"
                     />
-                    <Text className="absolute right-2.5 text-zinc-500 text-xs">ft</Text>
+                    <Text className="absolute right-2.5 text-zinc-400 text-xs">ft</Text>
                   </View>
                   <View className="flex-1 relative justify-center">
                     <TextInput
@@ -473,7 +473,7 @@ function ProfileStep({ initial, onContinue }: ProfileStepProps) {
                       keyboardType="numeric"
                       className="w-full bg-zinc-900 text-white px-3 py-4 pr-8 rounded-xl border border-zinc-800"
                     />
-                    <Text className="absolute right-2.5 text-zinc-500 text-xs">in</Text>
+                    <Text className="absolute right-2.5 text-zinc-400 text-xs">in</Text>
                   </View>
                 </View>
               )}
@@ -486,7 +486,7 @@ function ProfileStep({ initial, onContinue }: ProfileStepProps) {
                   keyboardType="numeric"
                   className="w-full bg-zinc-900 text-white px-4 py-4 pr-12 rounded-xl border border-zinc-800"
                 />
-                <Text className="absolute right-4 text-zinc-500 text-sm">
+                <Text className="absolute right-4 text-zinc-400 text-sm">
                   {unit === "metric" ? "kg" : "lb"}
                 </Text>
               </View>
@@ -547,7 +547,7 @@ function ProfileStep({ initial, onContinue }: ProfileStepProps) {
           <Text className="text-black font-bold text-lg">Continue</Text>
         </Pressable>
         {!canContinue && (
-          <Text className="text-zinc-600 text-xs text-center mt-3">
+          <Text className="text-zinc-400 text-xs text-center mt-3">
             Age, height, and weight required
           </Text>
         )}
@@ -617,7 +617,7 @@ function GoalStep({
       >
         <View className="flex-row items-center justify-between mb-8">
           <Pressable onPress={onBack}>
-            <Text className="text-zinc-500 text-sm">Back</Text>
+            <Text className="text-zinc-400 text-sm">Back</Text>
           </Pressable>
           <View className="flex-row items-center gap-2">
             <View className="h-1.5 w-8 bg-green-500 rounded-full" />
@@ -684,7 +684,7 @@ function GoalStep({
                   keyboardType="numeric"
                   className="w-full bg-zinc-900 text-white px-5 py-4 rounded-xl border border-zinc-800 text-lg font-semibold"
                 />
-                <Text className="text-zinc-600 text-xs mt-2">
+                <Text className="text-zinc-400 text-xs mt-2">
                   Current weight: {currentWeight} {weightUnit}
                 </Text>
               </View>
@@ -713,8 +713,8 @@ function GoalStep({
                     thumbTintColor="#ffffff"
                   />
                   <View className="flex-row justify-between mt-2">
-                    <Text className="text-xs text-zinc-600">4 weeks</Text>
-                    <Text className="text-xs text-zinc-600">52 weeks</Text>
+                    <Text className="text-xs text-zinc-400">4 weeks</Text>
+                    <Text className="text-xs text-zinc-400">52 weeks</Text>
                   </View>
                 </View>
               </View>
@@ -735,15 +735,15 @@ function GoalStep({
                       </Text>
                       <View className="flex-col gap-1">
                         <Text className="text-zinc-300 text-sm">
-                          <Text className="text-zinc-500">Target:</Text>{" "}
+                          <Text className="text-zinc-400">Target:</Text>{" "}
                           {targetWeightNum.toFixed(1)} {weightUnit}
                         </Text>
                         <Text className="text-zinc-300 text-sm">
-                          <Text className="text-zinc-500">Change:</Text>{" "}
+                          <Text className="text-zinc-400">Change:</Text>{" "}
                           {perWeek.toFixed(2)} {weightUnit}/week
                         </Text>
                         <Text className="text-zinc-300 text-sm">
-                          <Text className="text-zinc-500">Duration:</Text>{" "}
+                          <Text className="text-zinc-400">Duration:</Text>{" "}
                           {weeksNum} weeks
                         </Text>
                       </View>
@@ -920,13 +920,13 @@ function PlanRevealStep({
         </Text>
 
         {plan.targetWeight && plan.estimatedWeeks > 0 && (
-          <Text className="text-sm text-zinc-500 mb-6">
+          <Text className="text-sm text-zinc-400 mb-6">
             Reach {plan.targetWeight} {weightUnit} in ~{plan.estimatedWeeks}{" "}
             weeks ({weeklyDisplay} {weightUnit}/week {direction})
           </Text>
         )}
         {plan.goal === "maintain" && (
-          <Text className="text-sm text-zinc-500 mb-6">
+          <Text className="text-sm text-zinc-400 mb-6">
             Maintain your current weight
           </Text>
         )}
@@ -968,7 +968,7 @@ function PlanRevealStep({
 
         {/* Daily Calories */}
         <View className="mb-10 items-center py-8">
-          <Text className="text-sm text-zinc-500 uppercase tracking-widest mb-3 font-medium">
+          <Text className="text-sm text-zinc-400 uppercase tracking-widest mb-3 font-medium">
             Daily Calories
           </Text>
           <Text className="text-6xl font-bold tracking-tight text-white">
@@ -1021,15 +1021,15 @@ function PlanRevealStep({
           <View className="flex-row justify-between mt-1">
             <View className="flex-row items-center gap-1">
               <View className="w-2 h-2 bg-cyan-500 rounded-full" />
-              <Text className="text-zinc-500 text-xs">Protein {proteinPct}%</Text>
+              <Text className="text-zinc-400 text-xs">Protein {proteinPct}%</Text>
             </View>
             <View className="flex-row items-center gap-1">
               <View className="w-2 h-2 bg-yellow-500 rounded-full" />
-              <Text className="text-zinc-500 text-xs">Carbs {carbsPct}%</Text>
+              <Text className="text-zinc-400 text-xs">Carbs {carbsPct}%</Text>
             </View>
             <View className="flex-row items-center gap-1">
               <View className="w-2 h-2 bg-blue-500 rounded-full" />
-              <Text className="text-zinc-500 text-xs">Fat {fatPct}%</Text>
+              <Text className="text-zinc-400 text-xs">Fat {fatPct}%</Text>
             </View>
           </View>
         </View>
@@ -1106,7 +1106,7 @@ function ActivityButton({
       }`}
     >
       <Text className="font-medium text-white text-sm">{title}</Text>
-      <Text className="text-xs text-zinc-500 mt-1">{description}</Text>
+      <Text className="text-xs text-zinc-400 mt-1">{description}</Text>
     </Pressable>
   );
 }

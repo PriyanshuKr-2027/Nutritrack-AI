@@ -508,7 +508,7 @@ export function HistoryView({
                           <Text className="text-xs text-zinc-400">
                             {item.mealType}
                           </Text>
-                          <Text className="text-xs text-zinc-600">•</Text>
+                          <Text className="text-xs text-zinc-400">•</Text>
                           <Text className="text-xs text-zinc-400">
                             {item.time}
                           </Text>
@@ -519,11 +519,11 @@ export function HistoryView({
                       <View className="flex-col items-end pl-2">
                         <Text
                           style={TABULAR_NUMS}
-                          className="text-lg font-bold text-white leading-none"
+                          className="text-lg font-bold text-white"
                         >
                           {item.calories}
                         </Text>
-                        <Text className="text-[10px] font-bold text-zinc-400 uppercase tracking-wide mt-1">
+                        <Text className="text-[11px] font-bold text-zinc-400 uppercase tracking-wide mt-1">
                           cal
                         </Text>
                       </View>
@@ -766,7 +766,7 @@ export function HistoryView({
                 onPress={closeOptions}
                 className="w-full mt-4 py-4 items-center"
               >
-                <Text className="text-zinc-500 font-medium text-base">
+                <Text className="text-zinc-400 font-medium text-base">
                   Cancel
                 </Text>
               </Pressable>

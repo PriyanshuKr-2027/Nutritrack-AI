@@ -195,4 +195,19 @@ All flows converge at `FinalResultsView`. Back-navigation is flow-aware.
 
 ---
 
-*PRD v4 — NutriTrack AI. Updated: CombinedOnboardingFlow (4-step), lib/nutritionCalc.ts target-week aware calculation, body-weight protein formula.*
+## 10. Shipped Updates (December 2026)
+
+Several items originally deferred past v1 are now in `NutriTrackAI/` and `supabase/`:
+
+- **Fiber tracking:** `fiber_g` on `meal_items`, `total_fiber_g` on `meals`, and Fiber progress bar on `DashboardView`.
+- **Favorites & Yesterday quick-add:** Star any search result and re-log yesterday's meals from `SearchFoodView` (`lib/favorites.ts`).
+- **INDB serving sizes & trigram search:** `serving_unit`, `serving_weight_g`, and GIN trigram `search_text` index on `ifct_foods`.
+- **Barcode scanning:** Enabled in `expo-camera` (`barcodeScannerEnabled: true`) and `lib/barcodeScanner.ts`.
+- **Offline queue & persisted query cache:** `lib/queryPersistence.ts`, `lib/useNetInfo.ts`, and `lib/offlineQueue.ts`.
+- **Local reminders:** `expo-notifications` scheduling via `lib/notifications.ts`.
+- **Streaks & compliance:** `StreakScreen` modal, `MedicalDisclaimerModal` (`lib/compliance.ts`), and `delete-account` Edge Function for cascade account deletion.
+- **Unit test suite:** Vitest (`npm test`) with 6 test files and 18 passing tests.
+
+---
+
+*PRD v4 — NutriTrack AI. Updated December 2026 with shipped features from `NutriTrackAI/` and `supabase/`.*

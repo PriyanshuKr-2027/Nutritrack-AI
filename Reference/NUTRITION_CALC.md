@@ -236,16 +236,17 @@ This removes the possibility of client-side manipulation of calorie values. Trac
 
 ---
 
-## Files Changed in This Update
+## Files in the Active App (`NutriTrackAI/`)
 
-| File | Change |
-|------|--------|
-| `lib/nutritionCalc.ts` | **New** — all calculation logic |
-| `onboarding/CombinedOnboardingFlow.tsx` | **New** — merged 4-step flow |
-| `App.tsx` | **Updated** — imports `CombinedOnboardingFlow`, passes plan to `onComplete` |
-| `onboarding/QuickOnboardingFlow.tsx` | Kept, now unused (safe to delete post-QA) |
-| `onboarding/OnboardingFlow.tsx` | Kept, now unused (safe to delete post-QA) |
+| File | Role |
+|------|------|
+| `NutriTrackAI/lib/nutritionCalc.ts` | Pure-function BMR, TDEE, goal calorie, and macro calculations |
+| `NutriTrackAI/components/CombinedOnboardingFlow.tsx` | 4-step onboarding flow calling `calculatePlan()` |
+| `NutriTrackAI/App.tsx` | Passes calculated `NutritionPlan` and raw body stats to Supabase |
+| `NutriTrackAI/__tests__/nutritionCalc.test.ts` | Vitest unit tests (5 tests passing) |
+
+*(Fiber tracking is now also persisted via `meal_items.fiber_g` and `meals.total_fiber_g` from migration `20261218100000_upgrade_servings_fiber_favorites_limits.sql`.)*
 
 ---
 
-*NUTRITION_CALC.md v1.0 — NutriTrack AI*
+*NUTRITION_CALC.md v1.1 — NutriTrack AI (synced December 2026).*

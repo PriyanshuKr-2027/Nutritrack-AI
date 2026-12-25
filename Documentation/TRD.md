@@ -1149,4 +1149,24 @@ Upgrade trigger: ~2,500 DAU sustained
 
 ---
 
-*TRD v6 — NutriTrack AI. Auto-add nutrition system, round-robin load balancing, seamless UX with zero manual food entry.*
+## 14. December 2026 Implementation Addendum
+
+Ground-truth settings from `NutriTrackAI/` and `supabase/`:
+
+- **Runtime:** Expo `~55.0.5`, React `19.2.0`, React Native `0.83.2`, TypeScript `~5.9.2`, NativeWind `^4.2.2`, Reanimated `4.2.1`, `expo-audio` `~55.0.8` (replaces `expo-av`). No Zustand.
+- **Android autolinking override:** `NutriTrackAI/package.json` pins `"overrides": { "expo-font": "~55.0.4" }` to stop `@expo/vector-icons@15.1.1` from pulling `expo-font@58.x`.
+- **Edge Function `food-detect` actual limits:**
+  - `groq_1`–`groq_4` `dailyBudget`: `950` each (3,800 total)
+  - `openrouter` (`qwen/qwen3-vl:free`) `dailyBudget`: `180`
+  - `USER_DAILY_DETECT_LIMIT`: `60` per user/day (atomic RPC)
+  - Timeouts: `4500ms` vision (max 3 attempts), `4000ms` text, `3000ms` OpenFoodFacts
+  - Max payloads: `14,000,000` base64 chars (image), `7,000,000` base64 chars (audio)
+- **Edge Function `delete-account`:** Verifies Bearer JWT and calls `supabaseAdmin.auth.admin.deleteUser(user.id)` so `ON DELETE CASCADE` removes all user rows.
+- **Recent migrations:**
+  - `20261217180000_sync_app_fixes.sql`
+  - `20261217190000_dedupe_and_add_indian_source_meta.sql`
+  - `20261218100000_upgrade_servings_fiber_favorites_limits.sql` (adds `serving_unit`, `serving_weight_g`, GIN trigram `search_text` on `ifct_foods`, `fiber_g`/`sugar_g`/`sodium_mg` on `meal_items`, `total_fiber_g` on `meals`, favorites table, and atomic daily quota RPC).
+
+---
+
+*TRD v6 — NutriTrack AI. Synced December 2026 with `NutriTrackAI/` and `supabase/`.*

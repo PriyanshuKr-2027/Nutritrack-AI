@@ -134,7 +134,7 @@ export function LabelResultView({
               <Text style={TABULAR_NUMS} className="text-2xl font-bold text-green-400">
                 {Math.round(parseFloat(calculateTotal(editedData.calories)))} cal
               </Text>
-              <Text className="text-[11px] text-zinc-500">Total</Text>
+              <Text className="text-[11px] text-zinc-400">Total</Text>
             </View>
           </View>
 
@@ -249,7 +249,7 @@ export function LabelResultView({
         <View className="mb-6">
           {/* Product Name */}
           <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 mb-3">
-            <Text className="text-xs text-zinc-500 uppercase tracking-wider font-medium mb-2">
+            <Text className="text-xs text-zinc-400 uppercase tracking-wider font-medium mb-2">
               Product Name
             </Text>
             <TextInput
@@ -263,7 +263,7 @@ export function LabelResultView({
 
           {/* Serving Size */}
           <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 mb-3">
-            <Text className="text-xs text-zinc-500 uppercase tracking-wider font-medium mb-2">
+            <Text className="text-xs text-zinc-400 uppercase tracking-wider font-medium mb-2">
               Serving Size
             </Text>
             <TextInput
@@ -298,7 +298,7 @@ export function LabelResultView({
           {/* Protein */}
           <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 mb-3">
             <View className="flex-row items-center justify-between mb-2">
-              <Text className="text-xs text-zinc-500 uppercase tracking-wider font-medium">
+              <Text className="text-xs text-zinc-400 uppercase tracking-wider font-medium">
                 Protein (g)
               </Text>
               <Text className="text-sm text-zinc-400 font-medium">
@@ -318,7 +318,7 @@ export function LabelResultView({
           {/* Carbs */}
           <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 mb-3">
             <View className="flex-row items-center justify-between mb-2">
-              <Text className="text-xs text-zinc-500 uppercase tracking-wider font-medium">
+              <Text className="text-xs text-zinc-400 uppercase tracking-wider font-medium">
                 Carbs (g)
               </Text>
               <Text className="text-sm text-zinc-400 font-medium">
@@ -338,7 +338,7 @@ export function LabelResultView({
           {/* Fat */}
           <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 mb-3">
             <View className="flex-row items-center justify-between mb-2">
-              <Text className="text-xs text-zinc-500 uppercase tracking-wider font-medium">
+              <Text className="text-xs text-zinc-400 uppercase tracking-wider font-medium">
                 Fat (g)
               </Text>
               <Text className="text-sm text-zinc-400 font-medium">
@@ -358,7 +358,7 @@ export function LabelResultView({
           {/* Sodium */}
           <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 mb-3">
             <View className="flex-row items-center justify-between mb-2">
-              <Text className="text-xs text-zinc-500 uppercase tracking-wider font-medium">
+              <Text className="text-xs text-zinc-400 uppercase tracking-wider font-medium">
                 Sodium (mg)
               </Text>
               <Text className="text-sm text-zinc-400 font-medium">
@@ -378,7 +378,7 @@ export function LabelResultView({
           {/* Sugar */}
           <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 mb-3">
             <View className="flex-row items-center justify-between mb-2">
-              <Text className="text-xs text-zinc-500 uppercase tracking-wider font-medium">
+              <Text className="text-xs text-zinc-400 uppercase tracking-wider font-medium">
                 Sugar (g)
               </Text>
               <Text className="text-sm text-zinc-400 font-medium">

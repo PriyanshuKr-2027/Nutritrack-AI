@@ -308,7 +308,7 @@ function NativeScanLabelView({ onClose, onComplete }: Omit<ScanLabelViewProps, "
             />
             <Text
               className={`text-lg font-bold ${
-                isProcessing ? "text-zinc-500" : "text-black"
+                isProcessing ? "text-zinc-400" : "text-black"
               }`}
             >
               Scan Label

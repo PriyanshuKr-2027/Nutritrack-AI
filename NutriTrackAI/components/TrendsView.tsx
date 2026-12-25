@@ -298,7 +298,7 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
             >
               <Text
                 className={`font-medium ${
-                  selectedPeriod === period ? "text-white" : "text-zinc-500"
+                  selectedPeriod === period ? "text-white" : "text-zinc-400"
                 }`}
               >
                 {period === "7days" ? "7 Days" : "30 Days"}
@@ -341,19 +341,19 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
             {/* Hero Metric / Inspected Day Tooltip */}
             <View className="mb-6 flex-row items-start justify-between">
               <View>
-                <Text className="text-xs text-zinc-500 font-medium uppercase tracking-wider mb-2">
+                <Text className="text-xs text-zinc-400 font-medium uppercase tracking-wider mb-2">
                   {inspectedPoint
                     ? `${inspectedPoint.fullLabel}${inspectedPoint.logged ? "" : " (No logs)"}`
                     : `Daily Average (${loggedPoints.length} logged day${loggedPoints.length !== 1 ? "s" : ""})`}
                 </Text>
                 <View className="flex-row items-end gap-2">
                   <Text
-                    style={[TABULAR_NUMS, { letterSpacing: -1, lineHeight: 52 }]}
+                    style={[TABULAR_NUMS, { letterSpacing: -1, lineHeight: 58 }]}
                     className="text-5xl font-bold text-white"
                   >
                     {(inspectedPoint ? inspectedPoint[selectedMetric] : average).toLocaleString()}
                   </Text>
-                  <Text className="text-zinc-500 text-base font-medium mb-1.5">
+                  <Text className="text-zinc-400 text-base font-medium mb-1.5">
                     {meta.unit}
                   </Text>
                 </View>
@@ -402,7 +402,7 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
                     accessibilityState={{ selected: isActive }}
                     className="pb-3 px-1 min-h-[40px] justify-end relative"
                   >
-                    <Text className={`text-sm font-medium ${isActive ? m.textClass : "text-zinc-500"}`}>
+                    <Text className={`text-sm font-medium ${isActive ? m.textClass : "text-zinc-400"}`}>
                       {m.label}
                     </Text>
                     {isActive && (
@@ -414,7 +414,7 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
             </View>
 
             {/* Interactive Chart */}
-            <Text className="text-[11px] text-zinc-600 mb-2">
+            <Text className="text-[11px] text-zinc-400 mb-2">
               Tap or drag along chart to inspect daily values
             </Text>
             <View
@@ -543,7 +543,7 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
             {/* Summary Stats */}
             <View className="flex-row justify-between mb-6 w-full border-t border-zinc-900 pt-6">
               <View className="flex-1 items-start">
-                <Text className="text-[10px] text-zinc-600 uppercase tracking-widest font-semibold mb-1">
+                <Text className="text-[11px] text-zinc-400 uppercase tracking-widest font-semibold mb-1">
                   Highest
                 </Text>
                 <Text style={TABULAR_NUMS} className="text-xl font-bold text-white">
@@ -551,7 +551,7 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
                 </Text>
               </View>
               <View className="flex-1 items-end">
-                <Text className="text-[10px] text-zinc-600 uppercase tracking-widest font-semibold mb-1">
+                <Text className="text-[11px] text-zinc-400 uppercase tracking-widest font-semibold mb-1">
                   Lowest
                 </Text>
                 <Text style={TABULAR_NUMS} className="text-xl font-bold text-white">
@@ -592,7 +592,7 @@ export function TrendsView({ onLogMeal }: TrendsViewProps) {
                 <Text style={TABULAR_NUMS} className="text-2xl font-bold text-white">
                   {avgFiber}g
                 </Text>
-                <Text className="text-[10px] text-emerald-400 uppercase">/ day</Text>
+                <Text className="text-[11px] text-emerald-400 uppercase tracking-wider">/ day</Text>
               </View>
             </View>
           </Animated.View>

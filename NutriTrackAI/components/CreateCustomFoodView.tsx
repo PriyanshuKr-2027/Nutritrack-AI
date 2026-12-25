@@ -214,7 +214,7 @@ export function CreateCustomFoodView({
               isDropdownOpen ? "border-green-500" : "border-transparent"
             }`}
           >
-            <Text className={category ? "text-white" : "text-zinc-500"}>
+            <Text className={category ? "text-white" : "text-zinc-400"}>
               {category || "Select category"}
             </Text>
             <Feather
@@ -274,7 +274,7 @@ export function CreateCustomFoodView({
             >
               <View>
                 <Text className="font-bold text-white mb-0.5">Quantity</Text>
-                <Text className="text-xs text-zinc-500">pieces / plates</Text>
+                <Text className="text-xs text-zinc-400">pieces / plates</Text>
               </View>
               <View
                 className={`w-6 h-6 rounded-full border items-center justify-center ${
@@ -300,7 +300,7 @@ export function CreateCustomFoodView({
             >
               <View>
                 <Text className="font-bold text-white mb-0.5">Size</Text>
-                <Text className="text-xs text-zinc-500">
+                <Text className="text-xs text-zinc-400">
                   small / medium / large
                 </Text>
               </View>
@@ -318,7 +318,7 @@ export function CreateCustomFoodView({
             </Pressable>
           </View>
 
-          <Text className="text-xs text-zinc-600 mt-3">
+          <Text className="text-xs text-zinc-400 mt-3">
             This helps us choose the right portion controls later.
           </Text>
         </View>
@@ -385,7 +385,7 @@ export function CreateCustomFoodView({
           <View className="flex-row items-center justify-between mb-4">
             <Text className="text-sm font-medium text-white">
               Ingredient template{" "}
-              <Text className="text-zinc-500 font-normal">(optional)</Text>
+              <Text className="text-zinc-400 font-normal">(optional)</Text>
             </Text>
           </View>
 
@@ -450,7 +450,7 @@ export function CreateCustomFoodView({
         >
           <Text
             className={`text-lg font-bold ${
-              isValid ? "text-white" : "text-zinc-500"
+              isValid ? "text-white" : "text-zinc-400"
             }`}
           >
             {isSaving ? "Saving..." : "Create & Continue"}

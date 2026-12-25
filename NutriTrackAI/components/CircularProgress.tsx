@@ -71,7 +71,7 @@ export function CircularProgress({
       </Svg>
       <View style={[StyleSheet.absoluteFill, styles.contentContainer]}>
         <Text
-          style={[TABULAR_NUMS, { letterSpacing: -1, lineHeight: 42 }]}
+          style={[TABULAR_NUMS, { letterSpacing: -1, lineHeight: 44 }]}
           className="text-4xl font-bold text-white"
         >
           {Math.round(safeValue)}

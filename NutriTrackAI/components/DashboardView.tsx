@@ -319,7 +319,7 @@ export function DashboardView({
                   <Text className="text-sm text-zinc-300 font-medium">Protein</Text>
                   <View className="flex-row">
                     <Text className="text-sm text-white font-bold">{Math.round(consumed.p)}g</Text>
-                    <Text className="text-sm text-zinc-600"> / {Math.round(goals.p)}g</Text>
+                    <Text className="text-sm text-zinc-400"> / {Math.round(goals.p)}g</Text>
                   </View>
                 </View>
                 <View className="h-2 w-full bg-zinc-800 rounded-full overflow-hidden">
@@ -336,7 +336,7 @@ export function DashboardView({
                   <Text className="text-sm text-zinc-300 font-medium">Carbs</Text>
                   <View className="flex-row">
                     <Text className="text-sm text-white font-bold">{Math.round(consumed.c)}g</Text>
-                    <Text className="text-sm text-zinc-600"> / {Math.round(goals.c)}g</Text>
+                    <Text className="text-sm text-zinc-400"> / {Math.round(goals.c)}g</Text>
                   </View>
                 </View>
                 <View className="h-2 w-full bg-zinc-800 rounded-full overflow-hidden">
@@ -353,7 +353,7 @@ export function DashboardView({
                   <Text className="text-sm text-zinc-300 font-medium">Fat</Text>
                   <View className="flex-row">
                     <Text className="text-sm text-white font-bold">{Math.round(consumed.f)}g</Text>
-                    <Text className="text-sm text-zinc-600"> / {Math.round(goals.f)}g</Text>
+                    <Text className="text-sm text-zinc-400"> / {Math.round(goals.f)}g</Text>
                   </View>
                 </View>
                 <View className="h-2 w-full bg-zinc-800 rounded-full overflow-hidden">
@@ -370,7 +370,7 @@ export function DashboardView({
                   <Text className="text-sm text-zinc-300 font-medium">Fiber</Text>
                   <View className="flex-row">
                     <Text className="text-sm text-white font-bold">{Math.round(consumed.fib || 0)}g</Text>
-                    <Text className="text-sm text-zinc-600"> / 30g</Text>
+                    <Text className="text-sm text-zinc-400"> / 30g</Text>
                   </View>
                 </View>
                 <View className="h-2 w-full bg-zinc-800 rounded-full overflow-hidden">
@@ -386,7 +386,7 @@ export function DashboardView({
           {/* Repeat Yesterday Quick Chips */}
           {onCopyYesterdayMeal && yesterdayMeals.length > 0 && (
             <View className="mb-6">
-              <Text className="text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-2.5">
+              <Text className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2.5">
                 Copy Yesterday
               </Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -580,7 +580,7 @@ function FabAction({
           {label}
         </Text>
         {disabled && tooltip && (
-          <Text style={{ color: "#f97316", fontSize: 10, marginTop: 2 }}>{tooltip}</Text>
+          <Text style={{ color: "#f97316", fontSize: 11, marginTop: 2 }}>{tooltip}</Text>
         )}
       </View>
       <Pressable

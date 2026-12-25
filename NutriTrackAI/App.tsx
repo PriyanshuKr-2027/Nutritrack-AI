@@ -491,7 +491,7 @@ function AppShell() {
       <View style={{ flex: 1, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }}>
         <StatusBar barStyle="light-content" backgroundColor="#000" />
         <ActivityIndicator size="large" color="#22c55e" />
-        <Text style={{ color: '#3f3f46', fontSize: 13, marginTop: 16 }}>NutriTrack AI</Text>
+        <Text style={{ color: '#a1a1aa', fontSize: 13, marginTop: 16 }}>NutriTrack AI</Text>
       </View>
     );
   }

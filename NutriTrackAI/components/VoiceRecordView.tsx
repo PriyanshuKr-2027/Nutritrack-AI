@@ -294,7 +294,7 @@ export function VoiceRecordView({ onClose, onComplete, onManualFallback }: Voice
               <Feather name="mic" size={40} color="black" />
             </Pressable>
 
-            <Text className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mt-8 mb-3">
+            <Text className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mt-8 mb-3">
               Tap an example to try
             </Text>
             <View className="flex-row flex-wrap justify-center gap-2 max-w-[300px]">
@@ -434,14 +434,14 @@ export function VoiceRecordView({ onClose, onComplete, onManualFallback }: Voice
                 <Feather name="mic" size={28} color="#22c55e" />
               </View>
               <Text className="text-xl font-bold text-white mb-1">Got it!</Text>
-              <Text className="text-sm text-zinc-500">
+              <Text className="text-sm text-zinc-400">
                 Found {detectedFoods.length} item{detectedFoods.length !== 1 ? "s" : ""}
               </Text>
             </View>
 
             {/* Transcript */}
             <View className="bg-zinc-900 border border-zinc-800 rounded-3xl p-5 mb-4">
-              <Text className="text-xs text-zinc-500 uppercase tracking-wider font-medium mb-2">
+              <Text className="text-xs text-zinc-400 uppercase tracking-wider font-medium mb-2">
                 Transcript
               </Text>
               <Text className="text-base leading-relaxed text-white">
@@ -452,7 +452,7 @@ export function VoiceRecordView({ onClose, onComplete, onManualFallback }: Voice
             {/* Detected foods preview */}
             {detectedFoods.length > 0 && (
               <View className="bg-zinc-900 border border-zinc-800 rounded-3xl p-5 mb-6">
-                <Text className="text-xs text-zinc-500 uppercase tracking-wider font-medium mb-3">
+                <Text className="text-xs text-zinc-400 uppercase tracking-wider font-medium mb-3">
                   Detected Foods
                 </Text>
                 {detectedFoods.map((f, i) => (
@@ -488,7 +488,7 @@ export function VoiceRecordView({ onClose, onComplete, onManualFallback }: Voice
                   detectedFoods.length === 0 ? "bg-zinc-800" : "bg-green-500"
                 }`}
               >
-                <Text className={detectedFoods.length === 0 ? "text-zinc-500 font-bold" : "text-black font-bold"}>
+                <Text className={detectedFoods.length === 0 ? "text-zinc-400 font-bold" : "text-black font-bold"}>
                   Continue
                 </Text>
               </Pressable>

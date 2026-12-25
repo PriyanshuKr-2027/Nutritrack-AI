@@ -115,7 +115,7 @@ export function StreakScreen({
         >
           <Flame size={48} color="#f97316" style={{ marginBottom: 16 }} />
 
-          <Text style={[TABULAR_NUMS, { letterSpacing: -2 }]} className="text-7xl font-black text-white leading-none mb-2">{currentStreak}</Text>
+          <Text style={[TABULAR_NUMS, { letterSpacing: -2 }]} className="text-7xl font-bold text-white mb-2">{currentStreak}</Text>
           <Text className="text-xl text-orange-400 font-bold uppercase tracking-wider">
             Day{currentStreak !== 1 ? "s" : ""} Streak
           </Text>
@@ -138,8 +138,8 @@ export function StreakScreen({
               <Feather name="trending-up" size={24} color="#f97316" />
             </View>
             <Text className="text-sm text-zinc-400 mb-1">Longest Streak</Text>
-            <Text className="text-3xl font-black text-white">{longestStreak}</Text>
-            <Text className="text-xs text-zinc-500 mt-1">days</Text>
+            <Text style={TABULAR_NUMS} className="text-3xl font-bold text-white">{longestStreak}</Text>
+            <Text className="text-xs text-zinc-400 mt-1">days</Text>
           </Animated.View>
 
           <Animated.View
@@ -151,10 +151,10 @@ export function StreakScreen({
             </View>
             <Text className="text-sm text-zinc-400 mb-1">This Week</Text>
             <View className="flex-row items-baseline">
-              <Text className="text-3xl font-black text-white">{daysThisWeek}</Text>
-              <Text className="text-lg text-zinc-600">/7</Text>
+              <Text style={TABULAR_NUMS} className="text-3xl font-bold text-white">{daysThisWeek}</Text>
+              <Text className="text-lg text-zinc-400">/7</Text>
             </View>
-            <Text className="text-xs text-zinc-500 mt-1">days logged</Text>
+            <Text className="text-xs text-zinc-400 mt-1">days logged</Text>
           </Animated.View>
         </View>
 
@@ -164,7 +164,7 @@ export function StreakScreen({
         >
           <View>
             <Text className="text-sm text-zinc-400 mb-1">Total Days Logged</Text>
-            <Text className="text-3xl font-black text-white">{totalDaysLogged}</Text>
+            <Text style={TABULAR_NUMS} className="text-3xl font-bold text-white">{totalDaysLogged}</Text>
           </View>
           <View className="w-16 h-16 bg-blue-500/10 rounded-full items-center justify-center">
             <Feather name="calendar" size={28} color="#3b82f6" />
@@ -200,7 +200,7 @@ export function StreakScreen({
         <Animated.View entering={FadeIn.delay(400)}>
           <View className="flex-row items-center justify-between mb-4">
             <Text className="text-sm font-bold text-white">Achievements</Text>
-            <Text className="text-xs text-zinc-500 font-medium">
+            <Text className="text-xs text-zinc-400 font-medium">
               {unlockedCount}/{achievements.length} unlocked
             </Text>
           </View>
@@ -229,12 +229,12 @@ export function StreakScreen({
                 <View className="flex-1">
                   <Text
                     className={`font-bold text-sm ${
-                      achievement.unlocked ? "text-white" : "text-zinc-500"
+                      achievement.unlocked ? "text-white" : "text-zinc-400"
                     }`}
                   >
                     {achievement.name}
                   </Text>
-                  <Text className="text-xs text-zinc-500 mt-0.5" numberOfLines={1}>
+                  <Text className="text-xs text-zinc-400 mt-0.5" numberOfLines={1}>
                     {achievement.description}
                   </Text>
                 </View>

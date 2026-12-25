@@ -457,7 +457,7 @@ export function SearchFoodView({
               onCopyYesterdayMeal &&
               yesterdayMeals.length > 0 && (
               <View className="mb-6">
-                <Text className="text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-3">
+                <Text className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-3">
                   Repeat Yesterday&apos;s Meal
                 </Text>
                 <ScrollView
@@ -478,7 +478,7 @@ export function SearchFoodView({
                         }`}
                       >
                         <View className="flex-row items-center justify-between mb-1">
-                          <Text className="text-xs font-bold text-green-400 uppercase">
+                          <Text className="text-xs font-bold text-green-400 uppercase tracking-wider">
                             {grp.mealType}
                           </Text>
                           <Feather name="copy" size={13} color="#4ade80" />
@@ -497,7 +497,7 @@ export function SearchFoodView({
             )}
             {activeTab === "yesterday" && yesterdayMeals.length === 0 && (
               <View className="bg-zinc-900/50 border border-zinc-800/70 rounded-2xl p-4 mb-6">
-                <Text className="text-zinc-500 text-sm">
+                <Text className="text-zinc-400 text-sm">
                   No meals logged yesterday to repeat yet.
                 </Text>
               </View>
@@ -506,12 +506,12 @@ export function SearchFoodView({
             {/* Favorites */}
             {(activeTab === "all" || activeTab === "favorites") && (
             <View>
-              <Text className="text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-2">
+              <Text className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2">
                 Favorites {favItems.length > 0 ? `(${favItems.length})` : ""}
               </Text>
               {favItems.length === 0 ? (
                 <View className="bg-zinc-900/50 border border-zinc-800/70 rounded-2xl p-4">
-                  <Text className="text-zinc-500 text-sm">
+                  <Text className="text-zinc-400 text-sm">
                     Tap the star on any food result to save your daily staples here.
                   </Text>
                 </View>
@@ -538,7 +538,7 @@ export function SearchFoodView({
                           </View>
                         )}
                         <View className="flex-1">
-                          <Text className="font-bold text-white text-[16px]">{item.name}</Text>
+                          <Text className="font-bold text-white text-base">{item.name}</Text>
                           <Text style={TABULAR_NUMS} className="text-xs text-zinc-400 mt-0.5">
                             {formatConsumerServingLine(
                               item.data.calories,
@@ -640,7 +640,7 @@ export function SearchFoodView({
                     )}
 
                     <View className="flex-1">
-                      <Text className="font-bold text-white text-[16.5px] mb-0.5">
+                      <Text className="font-bold text-white text-base mb-0.5">
                         {item.name}
                       </Text>
                       <View className="flex-row items-center gap-2 mt-1 flex-wrap">
@@ -653,7 +653,7 @@ export function SearchFoodView({
                         </Text>
                         {item.data.source === "custom" && (
                           <View className="bg-zinc-800 px-2 py-0.5 rounded">
-                            <Text className="text-[10px] text-zinc-400 font-medium">
+                            <Text className="text-[11px] text-zinc-400 font-medium">
                               Custom
                             </Text>
                           </View>
@@ -714,7 +714,7 @@ export function SearchFoodView({
             style={({ pressed }) => [{ opacity: pressed ? 0.7 : 1 }]}
             className="w-full py-3 items-center justify-center flex-row"
           >
-            <Text className="text-zinc-500 text-sm">Can&apos;t find your food? </Text>
+            <Text className="text-zinc-400 text-sm">Can&apos;t find your food? </Text>
             <Text className="text-green-500 font-medium text-sm underline">
               Add custom food
             </Text>

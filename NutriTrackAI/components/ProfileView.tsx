@@ -464,57 +464,57 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
 
           {/* App Stats Section */}
           <View>
-            <Text className="text-xs font-medium text-zinc-500 uppercase tracking-wider mb-3 px-1">Your Stats</Text>
+            <Text className="text-xs font-medium text-zinc-400 uppercase tracking-wider mb-3 px-1">Your Stats</Text>
             <View className="flex-row flex-wrap justify-between gap-y-3">
               <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 w-[48%]">
                 <View className="flex-row items-center gap-3 mb-2">
                   <Flame size={18} color="#f97316" />
-                  <Text className="text-xs text-zinc-500 font-medium">Streak</Text>
+                  <Text className="text-xs text-zinc-400 font-medium">Streak</Text>
                 </View>
                 <Text className="text-xl font-bold text-white mb-1">{appStats?.streak || 0}</Text>
-                <Text className="text-[10px] text-zinc-500">Consecutive days</Text>
+                <Text className="text-[11px] text-zinc-400">Consecutive days</Text>
               </View>
 
               <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 w-[48%]">
                 <View className="flex-row items-center gap-3 mb-2">
                   <Calendar size={18} color="#a855f7" />
-                  <Text className="text-xs text-zinc-500 font-medium">Days</Text>
+                  <Text className="text-xs text-zinc-400 font-medium">Days</Text>
                 </View>
                 <Text className="text-xl font-bold text-white mb-1">{appStats?.daysLogged || 0}</Text>
-                <Text className="text-[10px] text-zinc-500">Total days logged</Text>
+                <Text className="text-[11px] text-zinc-400">Total days logged</Text>
               </View>
 
               <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 w-[48%]">
                 <View className="flex-row items-center gap-3 mb-2">
                   <Target size={18} color="#3b82f6" />
-                  <Text className="text-xs text-zinc-500 font-medium">Meals</Text>
+                  <Text className="text-xs text-zinc-400 font-medium">Meals</Text>
                 </View>
-                <Text className="text-xl font-bold text-white mb-1">{appStats?.totalMeals || 0}</Text>
-                <Text className="text-[10px] text-zinc-500">Total meals logged</Text>
+                <Text style={TABULAR_NUMS} className="text-xl font-bold text-white mb-1">{appStats?.totalMeals || 0}</Text>
+                <Text className="text-[11px] text-zinc-400">Total meals logged</Text>
               </View>
 
               <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 w-[48%]">
                 <View className="flex-row items-center gap-3 mb-2">
                   <Activity size={18} color="#22c55e" />
-                  <Text className="text-xs text-zinc-500 font-medium">Daily Avg</Text>
+                  <Text className="text-xs text-zinc-400 font-medium">Daily Avg</Text>
                 </View>
-                <Text className="text-xl font-bold text-white mb-1">{appStats?.avgCalories || 0}</Text>
-                <Text className="text-[10px] text-zinc-400">Last 7 days (cal)</Text>
+                <Text style={TABULAR_NUMS} className="text-xl font-bold text-white mb-1">{appStats?.avgCalories || 0}</Text>
+                <Text className="text-[11px] text-zinc-400">Last 7 days (cal)</Text>
               </View>
             </View>
           </View>
 
           {/* Nutritional Goals Section */}
           <View>
-            <Text className="text-xs font-medium text-zinc-500 uppercase tracking-wider mb-3 px-1">Nutritional Goals</Text>
+            <Text className="text-xs font-medium text-zinc-400 uppercase tracking-wider mb-3 px-1">Nutritional Goals</Text>
             <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4">
               <View className="flex-row justify-between mb-4 border-b border-zinc-800 pb-4">
                  <View className="items-center flex-1">
-                   <Text className="text-xs text-zinc-500 mb-1">Daily Calories</Text>
-                   <Text className="text-lg font-bold text-white">{profile.calorie_goal} cal</Text>
+                   <Text className="text-xs text-zinc-400 mb-1">Daily Calories</Text>
+                   <Text style={TABULAR_NUMS} className="text-lg font-bold text-white">{profile.calorie_goal} cal</Text>
                  </View>
                  <View className="items-center border-l border-zinc-800 flex-1">
-                   <Text className="text-xs text-zinc-500 mb-1">Target Weight</Text>
+                   <Text className="text-xs text-zinc-400 mb-1">Target Weight</Text>
                    <Text className="text-lg font-bold text-white">{profile.target_weight_kg ? `${profile.target_weight_kg} kg` : '--'}</Text>
                  </View>
               </View>
@@ -522,26 +522,26 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
               <View className="flex-row justify-between items-center mb-4">
                  <View className="items-center flex-1">
                    <Text className="text-xs text-cyan-400 mb-1">Protein</Text>
-                   <Text className="text-sm font-bold text-white">{profile.protein_goal_g}g</Text>
+                   <Text style={TABULAR_NUMS} className="text-sm font-bold text-white">{profile.protein_goal_g}g</Text>
                  </View>
                  <View className="items-center border-l border-zinc-800 flex-1">
                    <Text className="text-xs text-blue-400 mb-1">Fat</Text>
-                   <Text className="text-sm font-bold text-white">{profile.fat_goal_g}g</Text>
+                   <Text style={TABULAR_NUMS} className="text-sm font-bold text-white">{profile.fat_goal_g}g</Text>
                  </View>
                  <View className="items-center border-l border-zinc-800 flex-1">
                    <Text className="text-xs text-yellow-400 mb-1">Carbs</Text>
-                   <Text className="text-sm font-bold text-white">{profile.carbs_goal_g}g</Text>
+                   <Text style={TABULAR_NUMS} className="text-sm font-bold text-white">{profile.carbs_goal_g}g</Text>
                  </View>
               </View>
 
               <View className="bg-zinc-800/50 p-3 rounded-xl flex-row justify-between">
                 <View>
-                   <Text className="text-xs text-zinc-500 mb-0.5">Resting Burn</Text>
-                   <Text className="text-sm font-bold text-zinc-300">{profile.bmr} cal</Text>
+                   <Text className="text-xs text-zinc-400 mb-0.5">Resting Burn</Text>
+                   <Text style={TABULAR_NUMS} className="text-sm font-bold text-zinc-300">{profile.bmr} cal</Text>
                 </View>
                 <View className="items-end">
-                   <Text className="text-xs text-zinc-500 mb-0.5">Daily Maintenance</Text>
-                   <Text className="text-sm font-bold text-zinc-300">{profile.tdee} cal</Text>
+                   <Text className="text-xs text-zinc-400 mb-0.5">Daily Maintenance</Text>
+                   <Text style={TABULAR_NUMS} className="text-sm font-bold text-zinc-300">{profile.tdee} cal</Text>
                 </View>
               </View>
             </View>
@@ -549,12 +549,12 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
 
           {/* Body Stats Section */}
           <View>
-            <Text className="text-xs font-medium text-zinc-500 uppercase tracking-wider mb-3 px-1">Body Stats</Text>
+            <Text className="text-xs font-medium text-zinc-400 uppercase tracking-wider mb-3 px-1">Body Stats</Text>
             <View className="flex-row flex-wrap justify-between gap-y-3">
               <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 w-[48%]">
                 <View className="flex-row items-center gap-3 mb-2">
                   <Ruler size={16} color="#22c55e" />
-                  <Text className="text-xs text-zinc-500 font-medium">Height</Text>
+                  <Text className="text-xs text-zinc-400 font-medium">Height</Text>
                 </View>
                 <Text className="text-lg font-bold text-white">{profile.height_cm} cm</Text>
               </View>
@@ -562,7 +562,7 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
               <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 w-[48%]">
                 <View className="flex-row items-center gap-3 mb-2">
                   <Scale size={16} color="#22c55e" />
-                  <Text className="text-xs text-zinc-500 font-medium">Weight</Text>
+                  <Text className="text-xs text-zinc-400 font-medium">Weight</Text>
                 </View>
                 <Text className="text-lg font-bold text-white">{profile.weight_kg} kg</Text>
               </View>
@@ -570,7 +570,7 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
               <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 w-[48%]">
                 <View className="flex-row items-center gap-3 mb-2">
                   <User size={16} color="#22c55e" />
-                  <Text className="text-xs text-zinc-500 font-medium">Age</Text>
+                  <Text className="text-xs text-zinc-400 font-medium">Age</Text>
                 </View>
                 <Text className="text-lg font-bold text-white">{profile.age} yrs</Text>
               </View>
@@ -578,16 +578,16 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
               <View className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 w-[48%]">
                 <View className="flex-row items-center gap-3 mb-2">
                   <Zap size={16} color="#22c55e" />
-                  <Text className="text-xs text-zinc-500 font-medium">Activity</Text>
+                  <Text className="text-xs text-zinc-400 font-medium">Activity</Text>
                 </View>
-                <Text className="text-[13px] font-bold text-white capitalize">{profile.activity_level}</Text>
+                <Text className="text-sm font-bold text-white capitalize">{profile.activity_level}</Text>
               </View>
             </View>
           </View>
 
           {/* Menu Section */}
           <View>
-            <Text className="text-xs font-medium text-zinc-500 uppercase tracking-wider mb-3 px-1">Settings</Text>
+            <Text className="text-xs font-medium text-zinc-400 uppercase tracking-wider mb-3 px-1">Settings</Text>
             <View className="bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden">
               <MenuItem icon={Bell} label="Notifications" onClick={() => toggleSection("notifications")} isFirst />
               <MenuItem icon={Globe} label="Units & Language" badge="Metric" onClick={() => toggleSection("units")} />
@@ -689,13 +689,13 @@ export function ProfileView({ onLogout, onBack }: ProfileViewProps) {
                              onPress={() => setEditForm(s => ({...s, gender: 'male'}))}
                              className={`flex-1 py-3 items-center ${editForm.gender === 'male' ? 'bg-zinc-700' : ''}`}
                            >
-                             <Text className={`font-medium ${editForm.gender === 'male' ? 'text-white' : 'text-zinc-500'}`}>M</Text>
+                             <Text className={`font-medium ${editForm.gender === 'male' ? 'text-white' : 'text-zinc-400'}`}>M</Text>
                            </Pressable>
                            <Pressable 
                              onPress={() => setEditForm(s => ({...s, gender: 'female'}))}
                              className={`flex-1 py-3 items-center ${editForm.gender === 'female' ? 'bg-zinc-700' : ''}`}
                            >
-                             <Text className={`font-medium ${editForm.gender === 'female' ? 'text-white' : 'text-zinc-500'}`}>F</Text>
+                             <Text className={`font-medium ${editForm.gender === 'female' ? 'text-white' : 'text-zinc-400'}`}>F</Text>
                            </Pressable>
                          </View>
                       </View>
@@ -953,7 +953,7 @@ function MenuItem({ icon: Icon, label, badge, onClick, isFirst = false, isLast =
         <Text className="font-medium text-white">{label}</Text>
       </View>
       <View className="flex-row items-center gap-2">
-        {badge && <Text className="text-xs text-zinc-500 font-medium">{badge}</Text>}
+        {badge && <Text className="text-xs text-zinc-400 font-medium">{badge}</Text>}
         <ChevronRight size={18} color="#52525b" />
       </View>
     </Pressable>

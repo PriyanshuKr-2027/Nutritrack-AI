@@ -1,6 +1,7 @@
 import React from "react";
 import { View, Text, Image, StyleSheet } from "react-native";
 import { ImageWithFallback } from "./ImageWithFallback";
+import { TABULAR_NUMS } from "../lib/motion";
 
 interface MealItemProps {
   title: string;
@@ -28,8 +29,8 @@ export function MealItem({ title, sub, time, cal, img }: MealItemProps) {
         </View>
       </View>
       <View className="flex-col items-end">
-        <Text className="text-white font-bold">{cal}</Text>
-        <Text className="text-[10px] text-zinc-400 font-bold uppercase">Cal</Text>
+        <Text style={TABULAR_NUMS} className="text-white font-bold">{cal}</Text>
+        <Text className="text-[11px] text-zinc-400 font-bold uppercase tracking-wider">Cal</Text>
       </View>
     </View>
   );

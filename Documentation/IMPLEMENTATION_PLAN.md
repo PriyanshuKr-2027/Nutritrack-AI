@@ -1,6 +1,6 @@
-# NutriTrack AI — Implementation Plan
+# NutriTrack AI — Implementation Plan v2
 
-**Version:** 1.0 | **Date:** March 2026
+**Version:** 2.0 | **Date:** March 2026 | **Changes:** Auto-add nutrition system
 
 This document is the step-by-step build guide. Each module has: what to build, exact prompts to use with your AI coding assistant (Cursor/Windsurf), acceptance criteria, and dependencies.
 
@@ -71,37 +71,41 @@ Reference file: [paste component code]
 11. `HistoryView`, `MealDetailView`, `DayDetailView`
 12. `TrendsView`, `ProfileView`
 13. Auth screens (Login, SignUp, ForgotPassword)
-14. `CombinedOnboardingFlow` (use this — do NOT convert `QuickOnboardingFlow` or `OnboardingFlow`, both are replaced)
+14. Onboarding flow
 
 **Acceptance criteria:** Each screen renders on device, all buttons are tappable, animations are smooth.
 
 ---
 
-## Module 1 — Supabase Setup
+## Module 1 — Supabase Setup (UPDATED)
 
-**What:** Database schema, RLS, auth, Edge Function skeleton.
+**What:** Database schema, RLS, auth, Edge Function skeleton. **Includes new ai_generated_foods table.**
 
 **Prompt:**
 
 ```
-Set up a Supabase project for NutriTrack AI, a food logging app.
+Set up a Supabase project for NutriTrack AI, a food logging app with auto-add nutrition system.
 
 Run these migrations in order:
 
 1. profiles table (extends auth.users)
-2. ifct_foods table (Indian Food Composition Tables, pre-seed later)
-3. usda_foods table (USDA FoodData Central, pre-seed later)
-4. custom_foods table (user-created foods)
+2. ifct_foods table (Indian Food Composition Tables, 528 foods - pre-seed later)
+3. usda_foods table (OPTIONAL - can skip with auto-add system)
+4. ai_generated_foods table (NEW - auto-populated from OpenFoodFacts/LLM)
 5. meals table (with detection_source column)
-6. meal_items table
+6. meal_items table (food_source now includes 'ai_generated')
 7. label_nutrients table
 8. api_daily_usage table + increment_api_usage RPC function
+9. search_all_foods() function (searches ifct → usda → ai_generated in priority order)
 
-Enable RLS on profiles, meals, meal_items, custom_foods.
-Create policies: users can only read/write their own data.
-ifct_foods and usda_foods are read-only for all authenticated users.
+Enable RLS on profiles, meals, meal_items.
+ai_generated_foods: SELECT for all, INSERT for authenticated only.
+ifct_foods and usda_foods: read-only for all authenticated users.
 
-[paste full schema from TRD_v5.md Section 10 — includes expanded profiles table with bmr, tdee, weight_kg, height_cm, age, gender, activity_level, goal, target_weight_kg, goal_weeks columns]
+[paste full schema from TRD.md Section 9]
+
+IMPORTANT: The ai_generated_foods table is where the system automatically stores
+nutrition data for foods not found in IFCT/USDA. This grows organically from user data.
 ```
 
 **After schema:**
@@ -114,205 +118,81 @@ Create a Supabase client in lib/supabase.ts:
 - Include a useSession hook that returns current user
 ```
 
-**Acceptance criteria:** Tables created, RLS active, test insert via dashboard fails without auth.
+**Acceptance criteria:** Tables created including ai_generated_foods, RLS active, search_all_foods() function works.
 
 ---
 
 ## Module 2 — Authentication
 
-**What:** Login, signup, forgot password screens wired to Supabase Auth.
-
-**Prompt:**
-
-```
-Wire up Supabase Auth to these React Native screens: LoginView, SignUpView, ForgotPasswordView.
-
-Requirements:
-- Email + password auth only (no OAuth, no magic links)
-- On signup: create profile row via trigger (already in DB)
-- On login success: navigate to Onboarding (if first time) or Dashboard
-- Persist session via expo-secure-store (already configured in supabase.ts)
-- Show loading state during auth calls
-- Show inline error messages (not alerts)
-- "Forgot password" sends reset email via supabase.auth.resetPasswordForEmail
-
-Use the existing screen components — just add the auth logic.
-```
-
-**Acceptance criteria:** Can create account, log in, log out, reset password email arrives.
+[Same as v1 - no changes]
 
 ---
 
 ## Module 3 — Onboarding + User Goals
 
-**What:** 4-step `CombinedOnboardingFlow` wired to `lib/nutritionCalc.ts`, saving results to `profiles` table.
-
-**Dependencies:** Module 1 (Supabase schema with expanded profiles table), Module 2 (Auth — need user.id to save)
-
-**Step 1 — Create `lib/nutritionCalc.ts`:**
-
-```
-This file already exists in the Figma reference export.
-Copy it to your RN project as-is. It has zero dependencies.
-Exports: calculateBMR, calculateTDEE, calculateGoalCalories,
-         calculateMacros, calculatePlan, lbsToKg, ftToCm
-```
-
-**Step 2 — Convert `CombinedOnboardingFlow` to React Native:**
-
-```
-Prompt for Cursor:
-
-Convert CombinedOnboardingFlow.tsx from web React to React Native.
-The file has 4 inline step components: ProfileStep, GoalStep, CalculationStep, PlanRevealStep.
-Standard RN conversions apply (div→View, etc).
-
-Critical: do NOT change any logic. The calculatePlan() import, the
-handleCalculationComplete() conversion logic, and all NutritionPlan
-field references must stay exactly as-is.
-
-The lib/nutritionCalc.ts import path will be: '../lib/nutritionCalc'
-```
-
-**Step 3 — Wire `onComplete` in App.tsx:**
-
-```typescript
-// App.tsx — replace showOnboarding block:
-<CombinedOnboardingFlow
-  onComplete={async (plan: NutritionPlan) => {
-    const { data: { user } } = await supabase.auth.getUser();
-    await supabase.from('profiles').update({
-      calorie_goal:      plan.goalCalories,
-      protein_goal_g:    plan.protein,
-      carbs_goal_g:      plan.carbs,
-      fat_goal_g:        plan.fat,
-      bmr:               plan.bmr,
-      tdee:              plan.tdee,
-      // Store raw stats for Profile edit recalculation
-      weight_kg:         weightKg,   // from plan context
-      height_cm:         heightCm,
-      age:               age,
-      gender:            gender,
-      activity_level:    activityLevel,
-      goal:              plan.goal,
-      target_weight_kg:  plan.targetWeight,
-      goal_weeks:        plan.inputWeeks,
-    }).eq('id', user.id);
-    await AsyncStorage.setItem('onboarding_complete', 'true');
-    setShowOnboarding(false);
-  }}
-/>
-```
-
-**Formula reference (do NOT change these — already correct in nutritionCalc.ts):**
-
-```
-BMR (Mifflin-St Jeor):
-  Male:   10×weight + 6.25×height − 5×age + 5
-  Female: 10×weight + 6.25×height − 5×age − 161
-  Other:  10×weight + 6.25×height − 5×age − 78
-
-TDEE = BMR × activity_multiplier
-  sedentary=1.2 | light=1.375 | moderate=1.55 | active=1.725
-  (No 1.9 level — "active" at 1.725 is the maximum)
-
-Goal calories (target-week aware — NOT flat ±500):
-  dailyDelta = (weightDiff × 7700) / (weeks × 7)
-  Safety cap: max 1000 kcal deficit, max 500 kcal surplus
-  If cap hit: estimatedWeeks recalculated, warning flags set to true
-
-Macros:
-  protein_g = 2 × body_weight_kg           ← body-weight based, NOT % of calories
-  fat_g     = (goalCalories × 0.25) / 9
-  carbs_g   = remaining / 4
-```
-
-**Acceptance criteria:**
-- Complete flow saves correct values to profiles table
-- PlanRevealScreen shows real calculated numbers (not hardcoded)
-- Safety warning banner appears when deficit > 1000 kcal/day
-- "Adjust Plan" returns to Goal step with inputs preserved
-- Re-opening app skips onboarding (AsyncStorage flag checked)
-- Imperial input (lbs/ft) correctly converts before calculation
+[Same as v1 - no changes]
 
 ---
 
-## Module 4 — Food Database Seeding
+## Module 4 — Food Database Seeding (SIMPLIFIED)
 
-**What:** Seed IFCT and USDA data into Supabase tables.
+**What:** Seed ONLY IFCT data (528 foods). USDA seeding is now OPTIONAL with auto-add system.
 
 **Prompt:**
 
 ```
-Seed the NutriTrack AI food database.
+Seed the NutriTrack AI food database with Indian foods only.
 
-Step 1 — USDA:
-Download the USDA FoodData Central Foundation Foods JSON from:
-https://fdc.nal.usda.gov/download-data.html
-
-Write a Node.js script that:
-- Reads the JSON file
-- Extracts: description (name), Energy (kcal), Protein (g), Carbohydrate (g), Total lipid/fat (g)
-- Inserts in batches of 500 into usda_foods table via Supabase service role key
-- Target: ~5,000 most common foods
-
-Step 2 — IFCT:
+IFCT (Indian Food Composition Tables):
 The IFCT dataset has 528 Indian foods. Create a seed file with at minimum these entries
 with accurate per-100g values from the IFCT 2017 publication:
-dal (various), chawal, roti, paratha, samosa, idli, dosa, poha, upma, biryani,
-chole, rajma, palak paneer, paneer tikka, sambar, rasam, khichdi, pav bhaji,
-vada, medu vada, uttapam, appam, puttu, dhokla, thepla, bajra roti, jowar roti
 
-Insert into ifct_foods table.
+Essential entries:
+- Staples: dal (yellow/black/masoor/toor/moong/rajma/chole), chawal/rice (white/brown),
+  roti, chapati, paratha, puri, bhatura, naan
+- Curries: palak paneer, matar paneer, kadai paneer, aloo gobhi, bhindi masala, mix veg
+- South Indian: dosa (plain/masala/rava), idli, vada, sambar, rasam, coconut chutney
+- Snacks: samosa, pakode, pav bhaji, chole bhature, aloo tikki, dhokla
+- Sides: raita, papad, achaar, chutneys (green/red/coconut)
+- Sweets: gulab jamun, jalebi, kheer, halwa, ladoo
+- Rice dishes: biryani, pulao, khichdi, curd rice
+
+Write a seed script that inserts these into ifct_foods table via Supabase service role key.
+Use batches of 100 for efficiency.
+
+USDA Seeding (OPTIONAL):
+You can skip USDA seeding entirely. The auto-add system will handle any foods not in IFCT
+by fetching from OpenFoodFacts API or generating via LLM, then permanently storing in
+ai_generated_foods table.
+
+If you still want to pre-seed USDA (~5,000 foods for better initial coverage):
+Download USDA FoodData Central Foundation Foods JSON from:
+https://fdc.nal.usda.gov/download-data.html
+
+Filter to common items and insert into usda_foods table.
 ```
 
-**Acceptance criteria:** SearchFoodView finds "dal", "samosa", "biryani". Results show accurate nutrition values.
+**Acceptance criteria:** SearchFoodView finds "dal", "samosa", "biryani" with accurate IFCT nutrition. USDA seeding optional (system works fine without it).
+
+**Time saved:** 20-30 hours (no USDA curation needed with auto-add)
 
 ---
 
 ## Module 5 — Food Search + Manual Entry
 
-**What:** SearchFoodView wired to DB, EditEntryView saves to meals.
-
-**Prompt:**
-
-```
-Implement food search and manual entry for NutriTrack AI.
-
-SearchFoodView:
-- Query input → search ifct_foods first, then usda_foods using tsvector full-text search
-- Show results with food name + estimated calories per standard serving
-- If no results: show "Create custom food" option
-- Recent searches stored in AsyncStorage, shown when input is empty
-- Debounce search: 300ms
-
-EditEntryView:
-- Receives selected FoodItemData (name, nutrition per 100g, portion model)
-- Quantity model: stepper (+/-) with piece count
-- Size model: Small/Medium/Large toggle + quantity stepper
-- Advanced: manual gram input (overrides size/quantity)
-- Live calorie calculation: (weight_g / 100) × calories_per_100g
-- Meal type selector: Breakfast/Lunch/Dinner/Snack
-- Save → insert into meals + meal_items tables
-
-CreateCustomFoodView:
-- Fields: name, calories per 100g, protein, carbs, fat
-- Save → insert into custom_foods table
-- Navigate to EditEntryView with the new food
-```
-
-**Acceptance criteria:** Search finds Indian foods, calories update live, meal saves and appears on Dashboard.
+[Same as v1 - no changes to search/manual entry UI]
 
 ---
 
-## Module 6 — Edge Function: food-detect
+## Module 6 — Edge Function: food-detect (UPDATED)
 
-**What:** Deploy the Supabase Edge Function that handles photo + voice AI calls with true round-robin routing.
+**What:** Deploy the Supabase Edge Function with **round-robin load balancing** and **auto-add nutrition system**.
 
 **Prompt:**
 
 ```
-Create a Supabase Edge Function called food-detect that handles two modes.
+Create a Supabase Edge Function called food-detect with round-robin load balancing
+and auto-add nutrition system for NutriTrack AI.
 
 File: supabase/functions/food-detect/index.ts
 
@@ -322,32 +202,62 @@ Requirements:
 
 2. Photo mode ({ mode: 'photo', imageBase64: string }):
 
-   ROUTING — True round-robin with error + budget threshold failover:
-   - Keep an in-memory currentProviderIndex (module-level let, resets on cold start)
-   - On each request: start at currentProviderIndex, advance it immediately (before calling)
-   - If provider's daily call_count >= 800: skip, try next
-   - If provider call returns 429 or any error: skip, try next (do NOT increment usage)
-   - If provider succeeds: increment api_daily_usage via RPC, return result
-   - If all 5 providers fail/exhausted: return { tier: 'manual', reason: 'all_providers_exhausted' }
+   ROUND-ROBIN LOAD BALANCING (NEW):
+   - Track api_daily_usage for today
+   - Global counter roundRobinIndex
+   - Filter providers under budget: groq_1(950) → groq_2(950) → groq_3(950) → groq_4(950) → openrouter(180)
+   - Select: availableProviders[roundRobinIndex % length]
+   - roundRobinIndex++
+   - On 429 rate limit: auto-retry with next provider
+   - [paste round-robin code from TRD.md Section 3]
 
-   PROVIDERS (in order):
-   groq_1(800) → groq_2(800) → groq_3(800) → groq_4(800) → openrouter(180)
-
+   VISION AI:
    - Call selected provider's vision API with Indian food detection prompt
-   - Return: { tier: 'api', provider, foods: DetectedFood[], meal_type }
+   - Return: food NAMES only (no nutrition)
+
+   AUTO-ADD NUTRITION (NEW):
+   For each detected food name:
+     a. Call search_all_foods(food_name) RPC
+     b. If found in ifct/usda/ai_generated → use existing nutrition
+     c. If NOT found → call getNutritionForFood(food_name):
+        - Try OpenFoodFacts API first (real product data)
+        - Fallback to Groq Llama 70B (generic nutrition)
+        - Insert into ai_generated_foods table
+        - Return nutrition data
+     d. Apply portion defaults from INDIAN_PORTION_DEFAULTS
+
+   Return: { tier: 'api', provider, foods: FoodItemWithNutrition[], meal_type }
+
+   If all providers exhausted: return { tier: 'manual', reason: 'daily_limit_reached' }
 
 3. Voice mode ({ mode: 'voice', audioBase64: string, mimeType: string }):
    - Call Groq Whisper with language='hi' (Hindi handles Hinglish better)
    - Parse transcript with Groq Llama 3.1 8B using Hinglish food parser prompt
-   - Return: { transcript, items: VoiceItem[] }
+   - For each parsed food: call getNutritionForFood() (same auto-add logic)
+   - Return: { transcript, items: VoiceItemWithNutrition[] }
 
-4. Secrets: GROQ_KEY_1, GROQ_KEY_2, GROQ_KEY_3, GROQ_KEY_4, OPENROUTER_KEY
+4. Secrets:
+   GROQ_KEY_1, GROQ_KEY_2, GROQ_KEY_3, GROQ_KEY_4, OPENROUTER_KEY
 
-Vision prompt: [paste from ai_prompts.md VISION PROMPT section]
-Voice prompt: [paste from ai_prompts.md VOICE SYSTEM PROMPT section]
+5. Helper function: getNutritionForFood(foodName: string)
+   [paste implementation from TRD.md Section 4]
 
-DetectedFood: { name: string, portion: string, confidence: number, category: string }
-NO estimated_calories in response — nutrition comes from DB.
+Vision prompt: [paste from TRD.md Section 6 or ai_prompts.md]
+Voice prompt: [paste from TRD.md Section 7 or ai_prompts.md]
+Nutrition prompt (Llama 70B): [paste from AGENTS.md Agent 4]
+
+FoodItemWithNutrition: {
+  name: string,
+  portion: string,
+  calories_per_100g: number,
+  protein_per_100g: number,
+  carbs_per_100g: number,
+  fat_per_100g: number,
+  source: 'ifct'|'usda'|'ai_generated'|'openfoodfacts',
+  confidence: number
+}
+
+NO estimated_calories from photo — nutrition is generic per-100g data.
 ```
 
 **Deploy:**
@@ -361,97 +271,81 @@ supabase secrets set OPENROUTER_KEY=sk-or-xxxx
 supabase functions deploy food-detect
 ```
 
-**Step 2 — Daily Reset for `api_daily_usage` (add inside Edge Function):**
+**Acceptance criteria:**
 
-Without this, call counts grow forever and all providers get permanently blocked after day 1.
-
-```typescript
-// Add a `date` column to api_daily_usage table:
-// ALTER TABLE api_daily_usage ADD COLUMN date DATE DEFAULT CURRENT_DATE;
-
-// Call this at the top of every food-detect invocation, before routing:
-async function resetDailyUsageIfNeeded(supabase: SupabaseClient) {
-  const today = new Date().toISOString().split('T')[0]; // "2026-03-04"
-
-  const { data } = await supabase
-    .from('api_daily_usage')
-    .select('date')
-    .limit(1)
-    .maybeSingle();
-
-  if (!data || data.date !== today) {
-    // New day — reset all provider counts
-    await supabase.from('api_daily_usage').upsert([
-      { provider_id: 'groq_1',     call_count: 0, date: today },
-      { provider_id: 'groq_2',     call_count: 0, date: today },
-      { provider_id: 'groq_3',     call_count: 0, date: today },
-      { provider_id: 'groq_4',     call_count: 0, date: today },
-      { provider_id: 'openrouter', call_count: 0, date: today },
-    ], { onConflict: 'provider_id' });
-  }
-}
-```
-
-Intentionally simple — no pg_cron needed. The first request after midnight on a warm function resets everything. On cold start it always resets. Worst case: one extra reset on midnight boundary — harmless.
-
-**Acceptance criteria:** POST with valid JWT + test image returns detected food names. POST without JWT returns 401. Second day after deployment: call counts reset to 0 (verify in Supabase dashboard).
+- POST with test image returns foods WITH nutrition (no separate lookup needed)
+- Foods not in IFCT auto-added to ai_generated_foods table
+- Round-robin distributes load across 4 Groq accounts
+- OpenFoodFacts API called before LLM fallback
 
 ---
 
-## Module 7 — Photo Detection Flow
+## Module 7 — Photo Detection Flow (UPDATED)
 
-**What:** Camera → ScanningView → MultiItemConfirmView → FinalResultsView wired end-to-end.
+**What:** Camera → ScanningView → MultiItemConfirmView → FinalResultsView wired end-to-end. **Nutrition now comes from Edge Function.**
 
 **Prompt:**
 
 ```
-Wire up the photo detection flow for NutriTrack AI.
+Wire up the photo detection flow for NutriTrack AI with auto-add nutrition.
 
 lib/foodDetect.ts:
-  async function detectFoodFromPhoto(imageUri: string):
+  async function detectFoodFromPhoto(imageUri: string): Promise<FoodItem[]>:
     1. Validate: check file size (50KB-10MB), resolution (≥300×300)
     2. Compress: expo-image-manipulator resize to 1024px max, 80% JPEG quality
     3. Convert to base64: expo-file-system readAsStringAsync
-    4. Call: supabase.functions.invoke('food-detect', { body: { mode: 'photo', imageBase64 } })
-    5. Return result or { tier: 'manual', reason } on failure
+    4. Call: supabase.functions.invoke('food-detect', {
+         body: { mode: 'photo', imageBase64 }
+       })
+    5. Edge Function returns foods WITH nutrition already attached
+    6. Apply portion defaults (if not already applied server-side)
+    7. Map to FoodItem format for MultiItemConfirmView:
+       - quantity: from portion or default 1
+       - caloriesPerUnit: (defaultWeight / 100) × calories_per_100g
+       - calories: caloriesPerUnit × quantity
+    8. Return FoodItem[] or throw error
 
-lib/nutritionLookup.ts:
-  async function lookupNutrition(foods: DetectedFood[]): Promise<FoodItem[]>:
-    For each food name:
-      1. Search ifct_foods by name similarity
-      2. If not found: search usda_foods
-      3. Apply portion default from INDIAN_PORTION_DEFAULTS
-      4. Calculate: caloriesPerUnit = (defaultWeight / 100) × calories_per_100g
-      5. Return FoodItem for MultiItemConfirmView
+REMOVED: lib/nutritionLookup.ts (no longer needed - Edge Function handles this)
 
 CameraView → ScanningView:
   - Pass capturedImage URI to ScanningView
   - ScanningView shows captured photo in circular pulsing container
-  - Steps advance as detectFoodFromPhoto + lookupNutrition complete
+  - Steps advance as Edge Function completes (single call, includes nutrition)
+  - Step 1: "Photo validated" ✅
+  - Step 2: "Identifying foods..." → "Fetching nutrition..." (happens server-side)
+  - Step 3: "Complete" ✅
   - On timeout (10s): call onTimeout() → navigate to SearchFood
 
 ScanningView → MultiItemConfirmView:
-  - Pass populated FoodItem[] array
+  - Pass populated FoodItem[] array (already has nutrition)
   - Pass capturedImage for header preview
+  - User adjusts portions via sliders
+  - Calories recalculate live: quantity × caloriesPerUnit
 
 MultiItemConfirmView → FinalResultsView:
   - Save confirmed items to meals + meal_items tables
+  - Include food_source: 'ifct'|'usda'|'ai_generated' from Edge Function response
   - Navigate to FinalResultsView with summary data
   - Then Dashboard on "Done"
 ```
 
-**Acceptance criteria:** Take photo of Indian food → 2-3 items detected → sliders shown → save → appears on Dashboard with correct calories.
+**Acceptance criteria:**
+
+- Take photo of Indian food → items shown with nutrition immediately
+- Foods not in DB automatically added (check ai_generated_foods table grows)
+- Sliders adjust calories correctly
+- Save includes correct food_source field
 
 ---
 
-## Module 8 — Voice Logging Flow
+## Module 8 — Voice Logging Flow (UPDATED)
 
-**What:** VoiceRecordView → Edge Function → MultiItemConfirmView wired end-to-end.
+**What:** VoiceRecordView → Edge Function → MultiItemConfirmView wired end-to-end. **Nutrition now from Edge Function.**
 
 **Prompt:**
 
 ```
-Wire up the voice logging flow for NutriTrack AI.
+Wire up the voice logging flow for NutriTrack AI with auto-add nutrition.
 
 lib/voiceRecorder.ts:
   - startRecording(): request mic permission, expo-av Audio.Recording
@@ -459,17 +353,21 @@ lib/voiceRecorder.ts:
   - Auto-stop after 15 seconds
 
 lib/foodDetect.ts (add):
-  async function detectFoodFromVoice(audioUri: string):
+  async function detectFoodFromVoice(audioUri: string): Promise<{transcript: string, items: FoodItem[]}>:
     1. Read as base64 via expo-file-system
-    2. Call: supabase.functions.invoke('food-detect', { body: { mode: 'voice', audioBase64, mimeType: 'audio/m4a' } })
-    3. Return { transcript, items } or error
+    2. Call: supabase.functions.invoke('food-detect', {
+         body: { mode: 'voice', audioBase64, mimeType: 'audio/m4a' }
+       })
+    3. Edge Function returns { transcript, items } where items ALREADY HAVE NUTRITION
+    4. Map items to FoodItem format for MultiItemConfirmView
+    5. Return { transcript, items: FoodItem[] } or throw error
 
 VoiceRecordView wiring:
   - idle → tap green mic → call startRecording()
   - recording → tap red stop → call stopRecording() → setState('processing')
   - processing → call detectFoodFromVoice() → show real Whisper transcript
   - complete → "Continue" → navigate to MultiItemConfirmView with:
-      lookupNutrition(parsedItems) result
+      FoodItem[] (already has nutrition from Edge Function)
 
 Hinglish examples to test:
   "dal chawal khaya"
@@ -478,247 +376,244 @@ Hinglish examples to test:
   "biryani khaya half plate"
 ```
 
-**Acceptance criteria:** Record Hinglish → transcript shown → foods parsed → MultiItemConfirmView populated with correct items.
+**Acceptance criteria:**
+
+- Record Hinglish → transcript shown → foods shown with nutrition
+- Foods not in DB automatically added
+- MultiItemConfirmView populated correctly
 
 ---
 
-## Module 9 — Label Scan Flow
+## Module 9 — Barcode + Label Scan Combined Flow (UPDATED)
 
-**What:** ScanLabelView → rn-mlkit-ocr → LabelResultView → FinalResultsView.
+**What:** ScanLabelView handles BOTH barcode scanning AND OCR in single screen.
 
 **Prompt:**
 
 ```
-Wire up the nutrition label scan flow for NutriTrack AI.
+Wire up the combined barcode + label scan flow for NutriTrack AI.
+
+Install: npx expo install expo-barcode-scanner
+
+lib/barcodeScanner.ts:
+  async function lookupBarcode(barcode: string): Promise<ProductData | null>:
+    1. Call OpenFoodFacts API:
+       GET https://world.openfoodfacts.org/api/v2/product/{barcode}.json?fields=product_name,nutriments
+    2. If found (status === 1): return nutrition data
+    3. If not found (status === 0): return null
+    4. Handle errors gracefully (network timeout, invalid barcode)
 
 lib/ocrParser.ts:
   function parseNutritionLabel(rawText: string): Partial<LabelData>:
     Extract with regex (case insensitive):
-    - energy_kcal: /energy[:\s]+(\d+)\s*kcal/i  (also handle kJ → ÷4.184)
-    - protein_g: /protein[:\s]+(\d+\.?\d*)\s*g/i
-    - carbs_g: /carbohydrate[s]?[:\s]+(\d+\.?\d*)\s*g/i  (also "total carb")
-    - fat_g: /(?:total\s+)?fat[:\s]+(\d+\.?\d*)\s*g/i
-    - sodium_mg: /sodium[:\s]+(\d+\.?\d*)\s*mg/i
-    - sugar_g: /sugar[s]?[:\s]+(\d+\.?\d*)\s*g/i
-    - serving_size: /serving size[:\s]+(.+?)(?:\n|$)/i
+    - energy_kcal: /energy[:\\s]+(\\d+)\\s*kcal/i  (also handle kJ → ÷4.184)
+    - protein_g: /protein[:\\s]+(\\d+\\.?\\d*)\\s*g/i
+    - carbs_g: /carbohydrate[s]?[:\\s]+(\\d+\\.?\\d*)\\s*g/i
+    - fat_g: /(?:total\\s+)?fat[:\\s]+(\\d+\\.?\\d*)\\s*g/i
+    - sodium_mg: /sodium[:\\s]+(\\d+\\.?\\d*)\\s*mg/i
+    - sugar_g: /sugar[s]?[:\\s]+(\\d+\\.?\\d*)\\s*g/i
+    - serving_size: /serving size[:\\s]+(.+?)(?:\\n|$)/i
     Missing fields return "" (empty string, user can fill in)
 
 ScanLabelView:
-  - On capture: call rn-mlkit-ocr.recognizeText(imageUri)
-  - Call parseNutritionLabel(rawText)
-  - Navigate to LabelResultView with extracted data + imageUri
+  - Use BarCodeScanner component with live camera preview
+  - Show green scanning frame (same as current design)
+  - Instruction text: "Point at barcode or nutrition label"
+  - Barcode scanner active in background
+
+  On barcode detected:
+    → Call lookupBarcode(barcode)
+    → If found: Navigate to LabelResultView with barcode data (source='openfoodfacts', confidence=0.98)
+    → If not found: Show toast "Product not in database. Scan nutrition label instead."
+
+  User taps "Scan Label" button or waits 3s without barcode:
+    → Capture image
+    → Call rn-mlkit-ocr.recognizeText(imageUri)
+    → Call parseNutritionLabel(rawText)
+    → Navigate to LabelResultView with OCR data (source='ocr', confidence=0.85)
 
 LabelResultView:
-  - All fields pre-filled from OCR, all editable
+  - Product name (if barcode) or "Packaged Food" (if OCR)
+  - All fields pre-filled from barcode/OCR, all editable
   - Serving stepper: 1–10 (integer + allow 0.5 via long-press)
   - calculateTotal: parseFloat(field) × servings (live, updates as user types)
+  - Source indicator (small): "📊 From barcode" or "📋 From label" (optional, subtle)
   - On confirm: save to meals table (source='label') + meal_items + label_nutrients
   - Navigate to FinalResultsView
 
-RULE: label values are NEVER mixed with or replaced by IFCT/USDA values.
+RULE: Barcode data has priority over OCR. Label values are NEVER mixed with IFCT/USDA.
+
+Indian brands covered by OpenFoodFacts barcodes:
+  - Maggi (all variants)
+  - Parle (Parle-G, Monaco, Krackjack)
+  - Britannia (Good Day, Marie, NutriChoice)
+  - Amul (Butter, Cheese, Milk products)
+  - Haldiram's (most namkeen varieties)
+  - ITC (Aashirvaad, Sunfeast)
+  - Nestlé India products
 ```
 
-**Acceptance criteria:** Point at Maggi packet label → calories/protein/carbs/fat extracted → serving count adjusts totals live → saves correctly.
+**Acceptance criteria:**
+
+- Point at Maggi packet barcode → instant nutrition data from OpenFoodFacts
+- Point at regional brand without barcode → tap to capture → OCR extracts nutrition
+- Serving count adjusts totals live
+- Saves correctly with source tracking
+
+**Implementation time:** 3-4 hours (barcode scanner adds minimal complexity)
 
 ---
 
 ## Module 10 — Meal Cache
 
-**What:** Smart meal pattern detection and cache-confirm overlay.
-
-**Prompt:**
-
-```
-Implement the smart meal cache for NutriTrack AI.
-
-lib/mealCache.ts:
-
-syncMealPatterns(userId):
-  - Fetch last 30 meals with meal_items and food_name
-  - Group by food fingerprint: sort food names alphabetically, join with "|"
-  - For each group: track frequency, array of logged hours, last nutrition totals
-  - Filter: keep only patterns with frequency >= 3
-  - Store in AsyncStorage key 'meal_patterns'
-  - Call on app open (after auth) and after each meal save
-
-checkMealCache():
-  - Read patterns from AsyncStorage
-  - currentHour = new Date().getHours()
-  - Match: pattern where any typical_hour is within ±1.5 hours of currentHour
-  - Return highest-frequency match, or null
-
-Cache confirm overlay:
-  - Add to MultiItemConfirmView: if cacheMatch prop provided, show overlay card:
-    "Looks like your usual [meal_type]!"
-    List: food1, food2, food3
-    Total: XXX kcal
-    Buttons: "Yes, save this!" | "Not quite →"
-  - "Yes, save this!" → use cached items, skip current AI items, save immediately
-  - "Not quite →" → dismiss overlay, show AI-detected items on sliders
-
-Trigger cache check:
-  - After ScanningView complete (before showing MultiItemConfirmView)
-  - After VoiceRecordView complete (before showing MultiItemConfirmView)
-```
-
-**Acceptance criteria:** Log Dal+Rice+Papad for dinner 3 times → 4th time at dinner hour → cache overlay appears with correct items.
+[Same as v1 - no changes to cache logic]
 
 ---
 
 ## Module 11 — Dashboard + History
 
-**What:** Dashboard shows real data. History is queryable.
-
-**Prompt:**
-
-```
-Wire Dashboard and History to real Supabase data for NutriTrack AI.
-
-DashboardView:
-  - useQuery: fetch today's meals for current user
-  - Sum total_calories, total_protein_g, total_carbs_g, total_fat_g
-  - Show vs profile goals
-  - CircularProgress: value=totalCalories, max=calorie_goal
-  - Macro bars: actual/goal for protein, carbs, fat
-  - Meal list: today's meals sorted by created_at
-  - Show SkeletonLoaders while loading
-  - Show NoMealsEmptyState if no meals today
-
-HistoryView:
-  - Paginated query: meals grouped by logged_at, last 30 days
-  - Day cards: date header + meal list + total calories
-  - Pull-to-refresh
-  - Tap meal → MealDetailView with full macro + ingredients
-
-MealDetailView:
-  - Show meal_items with food names and amounts
-  - Macro breakdown bars
-  - Edit → navigate to EditEntryView with pre-filled data
-  - Delete → confirm dialog → delete meal + items → navigate back
-
-DayDetailView:
-  - Full day breakdown: calories, protein, carbs, fat vs goals
-  - Meal type tabs: All/Breakfast/Lunch/Dinner/Snack
-  - Horizontal day swipe → adjacent days
-```
-
-**Acceptance criteria:** After logging a meal, Dashboard updates. History shows last 7 days. Meal detail shows correct macros.
+[Same as v1 - no changes]
 
 ---
 
 ## Module 12 — Profile + Settings
 
-**What:** Profile screen with user goals, edit capability.
-
-**Prompt:**
-
-```
-Implement the Profile screen for NutriTrack AI.
-
-ProfileView:
-  - Show: name, calorie goal, macro goals (protein/carbs/fat), BMR, TDEE
-  - Fetch from profiles table on mount
-  - Edit button → inline editing for each stat field (weight, height, age, activity level, goal)
-  - Recalculate goals → call calculatePlan() from lib/nutritionCalc.ts with updated stats
-    (same function used in CombinedOnboardingFlow — do NOT reimplement the formula inline)
-  - Save → update profiles table with new goals AND updated raw stats
-  - Sign out → supabase.auth.signOut() → navigate to Login
-
-Stats grid:
-  - Days logged (count distinct logged_at from meals)
-  - Total meals logged (count from meals)
-  - Average daily calories (last 7 days)
-  - Current streak (consecutive days with ≥1 meal)
-```
+[Same as v1 - no changes]
 
 ---
 
 ## Module 13 — Error Handling + Polish
 
-**What:** Wire all error states, add loading skeletons, final polish.
-
-**Prompt:**
-
-```
-Add production error handling to NutriTrack AI.
-
-1. Wrap all network calls in try/catch, show appropriate ErrorModal:
-   - Camera permission denied → type='camera'
-   - No internet → type='network'
-   - Edge Function error / all providers failed → type='scanning'
-   - Generic unexpected error → type='generic'
-
-2. Add SkeletonLoaders:
-   - DashboardView: show DashboardStatSkeleton + MealCardSkeleton while loading
-   - HistoryView: show HistoryDaySkeleton while loading
-   - SearchFoodView: show skeleton rows while searching
-
-3. ErrorToast for non-blocking errors:
-   - Failed to save meal → retry option
-   - Cache sync failed → silent retry in background
-
-4. Offline detection:
-   - @react-native-community/netinfo
-   - If offline: disable Camera/Voice buttons, show tooltip "Needs internet"
-   - Manual entry and label scan always work offline
-```
+[Same as v1 - no changes]
 
 ---
 
-## Module 14 — Testing
+## Module 14 — Testing (UPDATED)
 
-**What:** Core flow tests before release.
+**What:** Core flow tests before release. **Includes auto-add testing.**
 
 **Test checklist:**
 
 ```
 Photo flow:
-  □ Valid photo → Groq detects 2+ foods → sliders shown → save → Dashboard updates
+  □ Valid photo → Groq detects 2+ foods → nutrition shown immediately → sliders work → save → Dashboard updates
+  □ Photo with unknown food (e.g., "Paneer Tikka Masala") → auto-added to ai_generated_foods → shown with nutrition
+  □ Same unknown food photographed again → instant hit from ai_generated_foods (no API call)
+  □ Check ai_generated_foods table after 10 meals → should have new entries
   □ Poor quality photo → validation error shown
-  □ All providers exhausted → manual entry shown (test by setting budgets to 9999)
+  □ All providers exhausted → manual entry shown
   □ 10s timeout → manual entry redirect
 
 Voice flow:
-  □ "dal chawal khaya" → dal + chawal detected
-  □ "aaj lunch mein 2 roti aur sabzi" → roti×2 + sabzi detected
-  □ "ek samosa aur chai" → samosa + chai detected
+  □ "dal chawal khaya" → nutrition shown immediately for both items
+  □ "paneer tikka aur naan" → if paneer tikka not in DB, auto-added → shown with nutrition
   □ Mic permission denied → error handled
   □ Empty recording → friendly retry message
 
 Label scan:
   □ Maggi noodles packet → calories/protein/carbs/fat extracted
-  □ Parle-G packet → values extracted
   □ Serving ×2 → all totals double correctly
-  □ Missing field → blank, user can type
+
+Database growth test:
+  □ Day 1: ai_generated_foods has 0 rows
+  □ Log 20 diverse meals over 3 days
+  □ Check ai_generated_foods table → should have 5-10 new foods
+  □ Re-log same foods → no new rows added (duplicate prevention working)
+  □ Verify source field: 'openfoodfacts' for packaged, 'ai_generated' for home-cooked
 
 Cache:
   □ Log Dal+Rice×3 at 8pm → 4th logging at 8pm → cache overlay appears
-  □ "Not quite" → cache dismissed, AI items shown
-  □ "Yes, save this!" → cached meal saved
 
 Manual:
-  □ Search "samosa" → IFCT result found with correct nutrition
-  □ Search "xyz123" → no results → create custom food option shown
-  □ Custom food created → appears in future searches
+  □ Search "samosa" → IFCT result found
+  □ Search newly auto-added food → found in ai_generated_foods
+
+API quota tracking:
+  □ Check api_daily_usage table → round-robin distributes calls across groq_1, groq_2, groq_3, groq_4
+  □ No single provider has >30% of calls (indicates load balancing works)
 
 Security:
   □ API keys not visible in app binary (check with apktool)
   □ Supabase anon key visible but harmless (RLS blocks cross-user access)
+  □ ai_generated_foods RLS: SELECT works for all, INSERT requires auth
 ```
 
 ---
 
-## Build Order Summary
+## Module 15 — Database Growth Monitoring (NEW)
+
+**What:** Add admin panel or simple query to track auto-add system performance.
+
+**Prompt:**
 
 ```
-Week 1:  Module 0 (RN conversion) + Module 1 (Supabase setup) + Module 2 (Auth)
-Week 2:  Module 3 (Onboarding) + Module 4 (DB seed) + Module 5 (Manual entry)
-Week 3:  Module 6 (Edge Function) + Module 7 (Photo flow)
+Create a simple analytics query for NutriTrack AI auto-add system.
+
+File: supabase/analytics/food_growth.sql
+
+SELECT
+  date_trunc('day', created_at) as date,
+  source,
+  count(*) as foods_added,
+  avg(confidence) as avg_confidence,
+  sum(times_used) as total_usage
+FROM ai_generated_foods
+WHERE created_at >= now() - interval '30 days'
+GROUP BY date_trunc('day', created_at), source
+ORDER BY date DESC;
+
+Also create a view for most popular auto-added foods:
+
+CREATE VIEW popular_auto_foods AS
+SELECT
+  name,
+  source,
+  confidence,
+  times_used,
+  created_at
+FROM ai_generated_foods
+WHERE times_used >= 3
+ORDER BY times_used DESC
+LIMIT 100;
+```
+
+**Acceptance criteria:** Can query to see database growth rate, most popular auto-added foods, confidence distribution.
+
+---
+
+## Build Order Summary (UPDATED)
+
+```
+Week 1:  Module 0 (RN conversion) + Module 1 (Supabase setup with ai_generated_foods) + Module 2 (Auth)
+Week 2:  Module 3 (Onboarding) + Module 4 (IFCT seed only - 2 hours!) + Module 5 (Manual entry)
+Week 3:  [DONE] Module 6 (Edge Function with round-robin + auto-add) + Module 7 (Photo flow)
 Week 4:  Module 8 (Voice) + Module 9 (Label scan) + Module 10 (Cache)
 Week 5:  Module 11 (Dashboard/History) + Module 12 (Profile)
-Week 6:  Module 13 (Error handling) + Module 14 (Testing) + App Store prep
+Week 6:  Module 13 (Error handling) + Module 14 (Testing) + Module 15 (Analytics) + App Store prep
 ```
+
+**Time saved with auto-add:**
+
+- 20-30 hours (USDA curation eliminated)
+- No manual nutrition entry UI needed
+- No custom food creation complexity
 
 ---
 
-_Implementation Plan v2.1 — NutriTrack AI. v2.0: Module 0 (CombinedOnboardingFlow), Module 3 (4-step + nutritionCalc.ts), Module 6 (true round-robin). v2.1: Module 1 (TRD_v5 schema ref), Module 6 (daily reset mechanism for api_daily_usage), Module 12 (calculatePlan() reuse for profile recalculation). 14 modules, 6 weeks, solo developer pace._
+## Key Differences from v1
+
+| Aspect               | v1 (Old)                   | v2 (Auto-Add)                        |
+| -------------------- | -------------------------- | ------------------------------------ |
+| **Database seeding** | IFCT + USDA (20-40 hours)  | IFCT only (2 hours)                  |
+| **Nutrition lookup** | Client-side, separate step | Server-side, automatic               |
+| **Missing foods**    | User creates custom        | System auto-adds                     |
+| **Edge Function**    | Returns food names only    | Returns foods WITH nutrition         |
+| **Database tables**  | 3 food tables              | 4 food tables (+ ai_generated_foods) |
+| **API calls**        | Vision only                | Vision + Nutrition (separate quotas) |
+| **Database growth**  | Static                     | Organic (528 → 15K+ over 3 months)   |
+| **Load balancing**   | Sequential failover        | Round-robin                          |
+| **UX**               | Manual entry friction      | Seamless (zero friction)             |
+
+---
+
+_Implementation Plan v2.0 — NutriTrack AI. 15 modules, 6 weeks, solo developer pace. Auto-add nutrition system eliminates manual curation and provides seamless UX._

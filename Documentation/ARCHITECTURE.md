@@ -355,4 +355,35 @@ Upgrade trigger: ~2,500 DAU sustained (or never, with auto-add efficiency)
 
 ---
 
-*ADR v3.5 — NutriTrack AI. 12 decisions documented. Added auto-add nutrition system (ADR-012) for seamless UX and organic database growth.*
+## December 2026 Implementation Update (Codebase Sync)
+
+Everything above records the original v3.5 ADRs. This section captures what actually shipped in `NutriTrackAI/` and `supabase/`:
+
+### Runtime & State Stack
+- **Expo SDK 55** (`expo ~55.0.5`, React `19.2.0`, React Native `0.83.2`, TypeScript `~5.9.2`).
+- **Audio:** Uses `expo-audio` (`~55.0.8`) instead of `expo-av`.
+- **State:** No Zustand. Server state uses `@tanstack/react-query` (`^5.90.21`) persisted to AsyncStorage via `@tanstack/query-async-storage-persister` and `@tanstack/react-query-persist-client` (`lib/queryPersistence.ts`). Navigation and logging flows live in `lib/useAppNavigation.ts` and `lib/useMealLogger.ts`.
+- **Offline resilience:** Connectivity checks in `lib/useNetInfo.ts` and queued meal writes in `lib/offlineQueue.ts`.
+- **Android autolinking pin:** `NutriTrackAI/package.json` sets `"overrides": { "expo-font": "~55.0.4" }` so `@expo/vector-icons@15.1.1` doesn't pull `expo-font@58.x` (missing `publication.version` during SDK 55 Gradle settings evaluation).
+
+### Edge Functions & Rate Limits
+- **`supabase/functions/food-detect/index.ts`**
+  - Vision budgets configured in code: `950/day` per Groq key (`groq_1`–`groq_4`, 3,800 total) and `180/day` for OpenRouter (`qwen/qwen3-vl:free`).
+  - Per-user cap: `USER_DAILY_DETECT_LIMIT = 60` via atomic RPC.
+  - Timeouts: `4500ms` per vision attempt (max 3), `4000ms` per text attempt, `3000ms` OpenFoodFacts.
+  - Payload caps: `14,000,000` base64 chars (~10 MB JPEG) for images, `7,000,000` base64 chars (~5 MB) for audio.
+- **`supabase/functions/delete-account/index.ts`** (new)
+  - Validates the caller's Bearer JWT, then runs `supabaseAdmin.auth.admin.deleteUser(user.id)` so `ON DELETE CASCADE` clears `profiles`, `meals`, `meal_items`, `label_nutrients`, and `custom_foods`.
+
+### Database Upgrade (`20261218100000_upgrade_servings_fiber_favorites_limits.sql`)
+- Adds `serving_unit`, `serving_weight_g`, and trigger-maintained `search_text` with a GIN trigram index on `ifct_foods`.
+- Adds `fiber_g`, optional `sugar_g`, and `sodium_mg` on `meal_items`, plus `total_fiber_g` on `meals` with an updated `recalculate_meal_totals()` trigger.
+- Adds per-user favorites support (`lib/favorites.ts`) and atomic daily API quota RPC.
+
+### Testing & Known Platform Notes
+- Unit tests run with Vitest (`npm test` inside `NutriTrackAI/`): 6 test files, 18 passing tests covering `nutritionCalc`, `nutritionLookup`, `ocrParser`, `foodVisuals`, `offlineQueue` + `mealCache`, and `dateUtils` + `validation`.
+- On `react-native-web`, NativeWind v4 drops `className` styles on `Animated.createAnimatedComponent(...)` (`AnimatedPressable` FAB and `FabAction` rows in `DashboardView.tsx`), hiding the green `+` button on web until moved to explicit `style` props.
+
+---
+
+*ADR v3.5 — NutriTrack AI. 12 decisions documented, synced with the December 2026 codebase.*

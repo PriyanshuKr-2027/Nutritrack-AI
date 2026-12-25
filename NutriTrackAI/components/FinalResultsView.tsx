@@ -125,7 +125,7 @@ export function FinalResultsView({
         {/* Nutrition Card */}
         <View className="bg-zinc-900 rounded-[32px] p-6 mb-8 border border-zinc-800">
           <View className="items-center mb-8">
-            <Text className="text-xs font-semibold text-zinc-500 tracking-widest uppercase mb-1">
+            <Text className="text-xs font-semibold text-zinc-400 tracking-widest uppercase mb-1">
               Total Energy
             </Text>
             <View className="flex-row items-baseline justify-center gap-1">
@@ -209,7 +209,7 @@ export function FinalResultsView({
                   <View className="w-2 h-2 rounded-full bg-zinc-700" />
                   <Text className="font-medium text-zinc-200">{ing.name}</Text>
                 </View>
-                <Text className="text-sm text-zinc-500 font-medium tabular-nums">
+                <Text className="text-sm text-zinc-400 font-medium tabular-nums">
                   {ing.amount}
                 </Text>
               </View>

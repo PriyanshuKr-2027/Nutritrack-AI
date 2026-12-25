@@ -291,7 +291,7 @@ const styles = StyleSheet.create({
   },
   instructionText: {
     color: 'rgba(255,255,255,0.85)',
-    fontSize: 13.5, fontWeight: '500',
+    fontSize: 14, fontWeight: '500',
     backgroundColor: 'rgba(0,0,0,0.45)',
     paddingHorizontal: 16, paddingVertical: 6, borderRadius: 20,
   },
