@@ -47,7 +47,6 @@ LANGUAGE sql
 STABLE
 SECURITY INVOKER
 SET search_path = public, extensions
-SET pg_trgm.similarity_threshold = '0.3'
 AS $$
   WITH q AS NOT MATERIALIZED (
     SELECT TRIM(COALESCE(p_term, '')) AS term,
@@ -138,7 +137,6 @@ LANGUAGE plpgsql
 STABLE
 SECURITY INVOKER
 SET search_path = public, extensions
-SET pg_trgm.similarity_threshold = '0.6'
 AS $$
 DECLARE
   v_norm  TEXT := LOWER(TRIM(COALESCE(p_name, '')));
